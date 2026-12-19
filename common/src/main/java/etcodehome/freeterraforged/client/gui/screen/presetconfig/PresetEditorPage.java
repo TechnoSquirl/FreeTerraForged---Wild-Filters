@@ -21,6 +21,9 @@ import etcodehome.freeterraforged.client.gui.screen.page.LinkedPageScreen.SaveRe
 import etcodehome.freeterraforged.client.gui.screen.presetconfig.PresetListPage.PresetEntry;
 import etcodehome.freeterraforged.client.gui.widget.Slider;
 import etcodehome.freeterraforged.FTFCommon;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.SpawnType;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.WorldSettings;
 
 public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, AbstractWidget, AbstractWidget> implements PreviewController {
 	// Independent control components
@@ -74,7 +77,7 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 	}
 
 	@Override
-	public etcodehome.freeterraforged.data.worldgen.preset.settings.Preset preset() {
+	public Preset preset() {
 		return this.preset.getPreset();
 	}
 
@@ -107,12 +110,12 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 
 	@Override
 	public void selectPreviewPoint(int x, int z) {
-		etcodehome.freeterraforged.data.worldgen.preset.settings.WorldSettings.Properties props = this.preset().world().properties;
-		props.spawnType = etcodehome.freeterraforged.data.worldgen.preset.settings.SpawnType.USER_SELECTED;
+		WorldSettings.Properties props = this.preset().world().properties;
+		props.spawnType = SpawnType.USER_SELECTED;
 		props.spawnX = x;
 		props.spawnZ = z;
 		if (this instanceof WorldSettingsPage worldPage) {
-			worldPage.spawnType.setValue(etcodehome.freeterraforged.data.worldgen.preset.settings.SpawnType.USER_SELECTED);
+			worldPage.spawnType.setValue(SpawnType.USER_SELECTED);
 		}
 		// Persist the selected spawn and keep the preview centered on that exact locate result.
 		// Relying on the preset mutation alone made recentering an accidental regeneration side effect.
@@ -161,54 +164,26 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 		super.init();
 		this.cleanupWidgets();
 
-		int startX = this.left.getX();
-		int totalWidth = (this.right.getX() + this.right.getWidth()) - startX;
-		int columnWidth = totalWidth / 3;
+		// The page menu is down the left side (PresetConfigScreen); the settings list comes next and the preview, with its
+		// render mode cycle (Biome among the modes), on the right. FTF's 2D biome map column is not shown any more.
+		int startX = this.screen.contentLeft();
+		int endX = this.right.getX() + this.right.getWidth();
+		int available = Math.max(200, endX - startX);
+		int previewColumn = Math.max(120, available * 2 / 5);
+		int listWidth = available - previewColumn - 8;
 
-		// COLUMN 2 (CENTER): Move the settings list here so it keeps its background box
-		this.left.setX(startX + columnWidth);
-		this.left.setWidth(columnWidth);
+		this.left.setX(startX);
+		this.left.setWidth(listWidth);
 
-		// BACKGROUND REMOVAL: Push the right container off-screen so its background box isn't rendered
+		// Push the right container off-screen so its background box isn't rendered
 		this.right.setX(-9999);
 		this.right.setWidth(0);
 		this.right.setHeight(0);
 
 		this.createControls();
 
-		// 2. Dynamically fit the 3D preview inside the newly resized right column
-		if (this.preview3D != null) {
-			int padding = 10;
-
-			// Calculate a responsive width based on the column's new size
-			int dynamicWidth = this.right.getWidth() - (padding * 2);
-			int dynamicHeight = dynamicWidth; // Keep it a clean, un-stretched square
-
-			// Push the fresh coordinates and dimensions to the widget
-			this.preview3D.updateBounds(
-					this.right.getX() + padding,
-					this.right.getY() + padding,
-					dynamicWidth,
-					dynamicHeight
-			);
-		}
-
-		int elementWidth = this.left.getRowWidth();
-		int forceOffset = 2;
-
-		int yButtonRow1 = this.left.getY();
-
-		int previewControlsTop = yButtonRow1 - 24 + 5;
-
-		// 2D Viewport setup (No background container)
-		this.initLeftPreviewColumn(0, 4, forceOffset, elementWidth, previewControlsTop);
-
-		// 3D Viewport setup (No background container)
-		this.initRightPreviewColumn(startX + columnWidth * 2 + 24, 4, forceOffset, elementWidth, previewControlsTop);
-
-		// fill out the remaining gap
-		this.left.setX(startX + columnWidth - 20);
-		this.left.setWidth(columnWidth + 44);
+		int previewControlsTop = this.left.getY() - 24 + 5;
+		this.initRightPreviewColumn(startX + listWidth + 8, previewColumn - 8, previewControlsTop);
 	}
 
 	private void createControls() {
@@ -352,12 +327,12 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 		}
 	}
 
-	private void initRightPreviewColumn(int columnX, int padding, int offset, int width, int yBase) {
-		int x = columnX + padding + offset;
+	private void initRightPreviewColumn(int x, int width, int yBase) {
 		PreviewNavigation.ColumnLayout layout = PreviewNavigation.ColumnLayout.fromTop(yBase);
 
-		// Viewport, registered first so that dropdowns display over the top
-		this.preview3D = new Preview3D(this, x, layout.previewY(), width, width);
+		// Viewport, registered first so that dropdowns display over the top; a square that fits above the screen's buttons
+		int size = Math.max(64, Math.min(width, this.screen.height - 35 - layout.previewY() - 4));
+		this.preview3D = new Preview3D(this, x + (width - size) / 2, layout.previewY(), size, size);
 		this.preview3D.regenerate();
 		this.screen.addWidgetToScreen(this.preview3D);
 

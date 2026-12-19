@@ -30,6 +30,7 @@
     "MixinFloatyBoaty",
     "MixinChunkSerializer",
     "MixinBlock",
+    "MixinFlowingFluid",
     "MixinPlayerChunkSender",
     "MixinWorldGenRegionCache",
     "MixinHeightRangePlacement",
@@ -50,7 +51,10 @@
     "MixinContext",
     "compat.MixinLithostitchedBiomeInjectorManager",
     "compat.MixinLithostitchedEvent",
-    "compat.MixinTerraBlenderLevelUtils"
+    "compat.MixinTerraBlenderLevelUtils",
+    "compat.MixinLifeforgedClimate",
+    "compat.MixinLifeforgedSettings",
+    "compat.MixinLifeforgedCoastalMoisture"
   ],
   "client": [
     "CreateWorldScreenAccessor",

@@ -21,7 +21,14 @@ import etcodehome.freeterraforged.world.worldgen.noise.module.Noise;
 
 public class ClimateModule {
 	private int seed;
+	/** Whether each zone of the land (ZoneMap) has a wetness of its own. */
+	private boolean zoned;
 	private float biomeFreq;
+
+	public ClimateModule zoned(boolean zoned) {
+		this.zoned = zoned;
+		return this;
+	}
 	private float warpStrength;
 	private Noise warpX;
 	private Noise warpZ;
@@ -148,6 +155,10 @@ public class ClimateModule {
 			cell.macroBiomeId = this.macroBiomeNoise.compute(x, z, 0);
 
 			float rawMoist = this.moisture.compute(x, z, 0);
+			if (this.zoned) {
+				float wet = cell.terrainRegionId * 97.31F;
+				rawMoist = 0.2F * rawMoist + 0.8F * (0.04F + 0.92F * (wet - NoiseUtil.floor(wet)));
+			}
 			float moist = this.modifyMoisture(cell.height, rawMoist);
 
 			float rawTemp = this.temperature.compute(x, z, 0);

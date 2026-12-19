@@ -1138,7 +1138,7 @@ final class HydrologyGrounding {
                         }
                     } else {
                         probe.reset();
-                        heightmap.applyTerrain(probe, px, pz);
+                        Ground.terrain(heightmap, probe, px, pz);
                         riverOnlyCarver.apply(probe, px, pz);
                         th = Float.isFinite(probe.height) ? probe.height : waterLevel;
                         if (probe.terrain.isRiver() || probe.terrain.isWetland() || probe.riverWaterLevel > 0.0F) {
@@ -1242,7 +1242,7 @@ final class HydrologyGrounding {
             int idx
     ) {
         probe.reset();
-        boolean oc = heightmap.sampleHydrologyTerrain(probe, wx, wz, shallowOceanCP);
+        boolean oc = Ground.sample(heightmap, probe, wx, wz, shallowOceanCP);
         if (isForeign != null && !oc) {
             long cellKey = uplift != null
                     ? uplift.resolveClusterKey(probe.continentX, probe.continentZ)
@@ -2841,7 +2841,7 @@ final class HydrologyGrounding {
             float unit
     ) {
         probe.reset();
-        heightmap.sampleHydrologyTerrain(probe, x, z, shallowOceanCP);
+        Ground.sample(heightmap, probe, x, z, shallowOceanCP);
         if (!Float.isFinite(probe.height)) {
             probe.height = waterLevel;
         }
@@ -3248,7 +3248,7 @@ final class HydrologyGrounding {
             float cz = Math.round(lake.cellZs[ci]);
             // Check center cell using exact applyTerrain (matches FloatingHydrologyTest even near coasts)
             probe.reset();
-            heightmap.applyTerrain(probe, cx, cz);
+            Ground.terrain(heightmap, probe, cx, cz);
             tempCarver.apply(probe, cx, cz);
             if (!probe.terrain.isLake() || probe.riverWaterLevel <= minElevY) {
                 continue;
@@ -3267,7 +3267,7 @@ final class HydrologyGrounding {
                     float bx = Math.round(cx + dx * d);
                     float bz = Math.round(cz + dz * d);
                     probe.reset();
-                    heightmap.applyTerrain(probe, bx, bz);
+                    Ground.terrain(heightmap, probe, bx, bz);
                     tempCarver.apply(probe, bx, bz);
                     boolean isWater = probe.terrain.isLake() || probe.terrain.isRiver()
                             || probe.terrain.isWetland() || probe.riverWaterLevel > 0.0F;
@@ -4390,7 +4390,7 @@ final class HydrologyGrounding {
             float waterLevel
     ) {
         probe.reset();
-        boolean ocean = heightmap.sampleHydrologyTerrain(probe, x, z, shallowOceanCP);
+        boolean ocean = Ground.sample(heightmap, probe, x, z, shallowOceanCP);
         if (ocean || probe.height <= waterLevel) {
             return waterLevel;
         }

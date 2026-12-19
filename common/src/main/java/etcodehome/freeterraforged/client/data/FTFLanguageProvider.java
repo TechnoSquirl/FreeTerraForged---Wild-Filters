@@ -1,5 +1,13 @@
 package etcodehome.freeterraforged.client.data;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+
+import com.google.gson.JsonParser;
+
 import etcodehome.freeterraforged.FTFCommon;
 import etcodehome.freeterraforged.client.gui.Tooltips;
 import net.minecraft.data.PackOutput;
@@ -482,6 +490,16 @@ public final class FTFLanguageProvider {
 			this.add(Tooltips.translationKey(FTFTranslationKeys.GUI_SLIDER_MOUNTAIN_BIOME_USAGE), "The probability that mountainous terrain will be set to a mountain biome type.\nThis may help improve compatibility with mods that rely exclusively on mountain biomes.");
 			this.add(Tooltips.translationKey(FTFTranslationKeys.GUI_SLIDER_VOLCANO_BIOME_USAGE), "The probability that volcano terrain will be set to a volcano biome type.\nThis may help improve compatibility with mods that rely exclusively on volcano biomes.");
 			this.add(Tooltips.translationKey(FTFTranslationKeys.GUI_SLIDER_STRATA_REGION_SIZE), "Controls the size of strata regions");
+			this.addTerrainFilterTexts();
+		}
+
+		/** The names and tips of the terrain filters and their settings, over a thousand, are kept in a file of their own. */
+		private void addTerrainFilterTexts() {
+			try (Reader reader = new InputStreamReader(FTFLanguageProvider.class.getResourceAsStream("/freeterraforged/terrain_filter_texts.json"), StandardCharsets.UTF_8)) {
+				JsonParser.parseReader(reader).getAsJsonObject().entrySet().forEach(text -> this.add(text.getKey(), text.getValue().getAsString()));
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
 		}
 	}
 }

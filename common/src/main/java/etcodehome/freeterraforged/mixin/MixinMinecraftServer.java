@@ -1,5 +1,7 @@
 package etcodehome.freeterraforged.mixin;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -14,6 +16,7 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.storage.ServerLevelData;
+import etcodehome.freeterraforged.FTFCommon;
 import etcodehome.freeterraforged.data.worldgen.preset.PresetManager;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.SpawnType;
@@ -22,6 +25,7 @@ import etcodehome.freeterraforged.registries.FTFRegistries;
 import etcodehome.freeterraforged.test.PresetValidationRunner;
 import etcodehome.freeterraforged.world.worldgen.FTFRandomState;
 import etcodehome.freeterraforged.world.worldgen.biome.FTFClimateSampler;
+import etcodehome.freeterraforged.world.worldgen.cell.biome.spawn.SpawnLand;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenBenchmarkRunner;
 import etcodehome.freeterraforged.world.worldgen.runtime.WorldgenResourceRevision;
 
@@ -92,6 +96,48 @@ class MixinMinecraftServer implements WorldgenResourceRevision {
 				y++;
 			}
 			serverLevelData.setSpawn(new BlockPos(x, y, z), 0.0f);
+		}
+	}
+
+	/** A spawn that has come out in water moves to the nearest fairly level dry land. */
+	@Inject(
+		at = @At("TAIL"),
+		method = "setInitialSpawn"
+	)
+	private static void freeterraforged$spawnOnLand(ServerLevel serverLevel, ServerLevelData serverLevelData, boolean bl, boolean bl2, CallbackInfo callback) {
+		if (bl2) {
+			return;
+		}
+		try {
+			if (!((Object) serverLevel.getChunkSource().randomState() instanceof FTFRandomState state) || state.generatorContext() == null
+					|| !state.generatorContext().preset.filters().extras.landFixes) {
+				return;
+			}
+			BlockPos spawn = serverLevelData.getSpawnPos();
+			List<BlockPos> places = new ArrayList<>();
+			places.add(spawn);
+			boolean first = true;
+			for (int i = 0; i < places.size(); i++) {
+				BlockPos at = places.get(i);
+				// asked for by itself: of a chunk that is not loaded the level only says that there is no land
+				serverLevel.getChunk(at.getX() >> 4, at.getZ() >> 4);
+				int y = serverLevel.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ());
+				BlockPos feet = new BlockPos(at.getX(), y, at.getZ());
+				if (y > serverLevel.getSeaLevel() && serverLevel.getFluidState(feet.below()).isEmpty() && serverLevel.getFluidState(feet).isEmpty()) {
+					if (i > 0) {
+						serverLevelData.setSpawn(feet, 0.0f);
+						FTFCommon.LOGGER.info("The spawn point {} {} is in water: moved to dry land at {} {} {}", spawn.getX(), spawn.getZ(), feet.getX(), y, feet.getZ());
+					}
+					return;
+				}
+				if (first) {
+					first = false;
+					places.addAll(SpawnLand.near(state.generatorContext(), spawn.getX(), spawn.getZ(), 6));
+				}
+			}
+			FTFCommon.LOGGER.warn("The spawn point {} {} is in water, and none of {} places near it was dry", spawn.getX(), spawn.getZ(), places.size() - 1);
+		} catch (RuntimeException e) {
+			FTFCommon.LOGGER.error("Could not look for dry land to spawn on", e);
 		}
 	}
 

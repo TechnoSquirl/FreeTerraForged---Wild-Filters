@@ -26,6 +26,11 @@ import etcodehome.freeterraforged.world.worldgen.noise.module.Noise;
 public class TerrainProvider {
 
     public static List<CellPopulator> generateTerrain(Seed seed, TerrainSettings settings, RegionConfig config, Levels levels, HolderGetter<Noise> noiseLookup) {
+    	return generateTerrain(seed, settings, config, levels, noiseLookup, false);
+    }
+
+    /** fadingSteps: terraces and mesa steps fade into plain slopes in places, instead of running on for kilometres. */
+    public static List<CellPopulator> generateTerrain(Seed seed, TerrainSettings settings, RegionConfig config, Levels levels, HolderGetter<Noise> noiseLookup, boolean fadingSteps) {
     	TerrainSettings.General general = settings.general;
     	float verticalScale = general.globalVerticalScale;
     	boolean fancyMountains = general.fancyMountains;
@@ -41,15 +46,15 @@ public class TerrainProvider {
         mixable.add(Populators.makeDales(terrainSeed, ground, settings.dales));
         mixable.add(Populators.makeHills1(terrainSeed, ground, settings.hills, verticalScale));
         mixable.add(Populators.makeHills2(terrainSeed, ground, settings.hills, verticalScale));
-        mixable.add(Populators.makeTorridonian(terrainSeed, ground, settings.torridonian));
+        mixable.add(Populators.makeTorridonian(terrainSeed, ground, settings.torridonian, fadingSteps));
         mixable.add(Populators.makePlateau(terrainSeed, ground, settings.plateau, verticalScale));
-        mixable.add(Populators.makeBadlands(terrainSeed, ground, settings.badlands));
+        mixable.add(Populators.makeBadlands(terrainSeed, ground, settings.badlands, fadingSteps));
     	mixable = mixable.stream().filter((populator) -> {
     		return populator.weight() > 0.0F;
     	}).toList();
 
         List<CellPopulator> unmixable = new ArrayList<>();
-        unmixable.add(Populators.makeBadlands(terrainSeed, ground, settings.badlands));
+        unmixable.add(Populators.makeBadlands(terrainSeed, ground, settings.badlands, fadingSteps));
 
         if (mountainVariety > 0.0F) {
         	addVariedMountains(unmixable, terrainSeed, ground, settings.mountains, verticalScale, fancyMountains, legacyMountainScaling, mountainVariety);

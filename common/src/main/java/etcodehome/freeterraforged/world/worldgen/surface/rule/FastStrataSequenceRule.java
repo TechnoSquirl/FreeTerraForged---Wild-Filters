@@ -10,6 +10,7 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import net.minecraft.core.Holder;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
@@ -246,12 +247,18 @@ public class FastStrataSequenceRule implements SurfaceRules.SurfaceRule {
 		@Override
 		public SurfaceRules.SurfaceRule apply(SurfaceRules.Context context) {
 			SurfaceRules.SurfaceRule baseRule = this.base.apply(context);
+			if (this.strata != null && StrataRule.bedsOn(context)) {
+				// our rock beds: the rule order and fast path as they are, with the beds' own cover as the last rule;
+				// the beds then take the place of the rock (or plain stone) the rules gave
+				StrataRule.Source beds = this.strata.beds(context);
+				return StrataRule.rockFirst(context, new FastStrataSequenceRule(context, baseRule, beds), beds);
+			}
 			SurfaceRules.SurfaceRule strataRule = this.strata != null ? this.strata.apply(context) : null;
 			return new FastStrataSequenceRule(context, baseRule, strataRule);
 		}
 
 		@Override
-		public net.minecraft.util.KeyDispatchDataCodec<? extends SurfaceRules.RuleSource> codec() {
+		public KeyDispatchDataCodec<? extends SurfaceRules.RuleSource> codec() {
 			return this.base.codec();
 		}
 	}

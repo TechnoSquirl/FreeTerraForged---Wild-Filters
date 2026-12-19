@@ -43,6 +43,9 @@ public final class CompatibilityMixinPlugin implements IMixinConfigPlugin {
 		if (mixinClassName.endsWith(".compat.MixinTerraBlenderLevelUtils")) {
 			return ModLoaderUtil.isLoaded("terrablender");
 		}
+		if (mixinClassName.contains(".compat.MixinLifeforged")) {
+			return ModLoaderUtil.isLoaded("stilllife_ftf_bridge");
+		}
 		return true;
 	}
 

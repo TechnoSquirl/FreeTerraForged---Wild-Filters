@@ -140,7 +140,7 @@ public final class UnifiedBiomeSource extends BiomeSource {
 		RandomSource random,
 		Climate.Sampler sampler
 	) {
-		WorldgenBiomeSelection.Executable selection = this.currentSelection();
+		WorldgenBiomeSelection.Executable selection = this.currentSelection(sampler);
 		int quartRadius = QuartPos.fromBlock(radius);
 		int width = quartRadius * 2 + 1;
 		long sampleCount = (long) width * width;
@@ -189,7 +189,7 @@ public final class UnifiedBiomeSource extends BiomeSource {
 		Climate.Sampler sampler,
 		LevelReader level
 	) {
-		WorldgenBiomeSelection.Executable selection = this.currentSelection();
+		WorldgenBiomeSelection.Executable selection = this.currentSelection(sampler);
 		if (selection == null) {
 			return super.findClosestBiome3d(
 				origin, radius, horizontalStep, verticalStep, predicate, sampler, level
@@ -306,8 +306,11 @@ public final class UnifiedBiomeSource extends BiomeSource {
 		return biomes;
 	}
 
-	private WorldgenBiomeSelection.Executable currentSelection() {
+	private WorldgenBiomeSelection.Executable currentSelection(Climate.Sampler sampler) {
 		TerraForgedChunkGenerator current = this.owner;
+		if (current != null) {
+			current.learnClimate(sampler);
+		}
 		return current == null ? null : current.currentBiomeSelection();
 	}
 }

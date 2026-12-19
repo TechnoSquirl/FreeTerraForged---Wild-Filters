@@ -23,6 +23,19 @@ public class ArchipelagoPopulator implements CellPopulator {
     private static final float DOME_EXPONENT_MAX = 3.6F;
     private static final float DOME_HEIGHT_SCALE = 0.95F;
 
+    /** How far up from the waterline (in island shape, 0 sea to 1 middle) a beach may reach. */
+    private static final float BEACH_REACH = 0.06F;
+    private boolean beachesByTheShore;
+
+    /**
+     * A beach belongs to the shore. Its width changes from place to place, and where the noise runs wide in the middle of an
+     * island the land there becomes beach too: a pit down to the sand, cliffs all round.
+     */
+    public ArchipelagoPopulator beachesByTheShore(boolean only) {
+        this.beachesByTheShore = only;
+        return this;
+    }
+
     private static final float PEAK_DRIFT_STRENGTH = 0.35F;
     private static final float BASE_SUMMIT_PERTURB_STRENGTH = 0.42F;
 
@@ -227,7 +240,7 @@ public class ArchipelagoPopulator implements CellPopulator {
         float coastEnd = NoiseUtil.clamp(shelfEnd + (activeBeachWidth * 0.5F), shelfEnd + 0.01F, 0.85F);
         float baseBeachEnd = coastEnd + (activeBeachWidth * beachCoverage * 1.5F);
         float bVariance = rawVariance * 0.15F * (1.0F - cliffFactor) - 0.05F * (1.0F - cliffFactor);
-        float dynamicBeachEnd = NoiseUtil.clamp(baseBeachEnd + bVariance, shelfEnd + 0.02F, 0.90F);
+        float dynamicBeachEnd = NoiseUtil.clamp(baseBeachEnd + bVariance, shelfEnd + 0.02F, this.beachesByTheShore ? Math.min(0.90F, shelfEnd + BEACH_REACH) : 0.90F);
 
         // Macro region mask at this cell
         float regionMask = this.macroDensityMask(x, z);

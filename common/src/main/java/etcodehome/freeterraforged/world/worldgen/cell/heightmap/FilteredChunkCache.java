@@ -1,5 +1,7 @@
 package etcodehome.freeterraforged.world.worldgen.cell.heightmap;
 
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -42,7 +44,79 @@ public class FilteredChunkCache {
         this.context = context;
     }
 
+    /**
+     * Set while a biome is chosen for a place that is not being made into a chunk: a search, a structure's start, or
+     * Streams Reflowing planning thousands of blocks round. The Still Life bridge asks for the finished chunk there just
+     * for a height or two; building the filtered land for each (seconds a place, hundreds of places on one thread) held
+     * up new worlds for minutes. Such a question gets the land before any filter, at a point every four blocks, and
+     * always that, whatever happens to be built already, so a plan comes out the same every time.
+     */
+    private static final ThreadLocal<Boolean> QUICK = ThreadLocal.withInitial(() -> false);
+    private static final int QUICK_KEPT = 256;
+
+    private static final class QuickChunks {
+        final long[] keys = new long[QUICK_KEPT];
+        final Cell[][] chunks = new Cell[QUICK_KEPT][];
+        /** Weak, so that a thread that lives on does not keep a closed world. */
+        WeakReference<GeneratorContext> context = new WeakReference<>(null);
+    }
+
+    private static final ThreadLocal<QuickChunks> QUICK_CHUNKS = ThreadLocal.withInitial(QuickChunks::new);
+
+    /** Returns what it was. */
+    public static boolean quick(boolean on) {
+        boolean was = QUICK.get();
+        if (was != on) {
+            QUICK.set(on);
+        }
+        return was;
+    }
+
+    private Cell[] quickChunk(int chunkX, int chunkZ) {
+        QuickChunks kept = QUICK_CHUNKS.get();
+        if (kept.context.get() != this.context) {
+            Arrays.fill(kept.chunks, null);
+            kept.context = new WeakReference<>(this.context);
+        }
+        long key = PosUtil.pack(chunkX, chunkZ);
+        int slot = (chunkX * 31 + chunkZ) & (QUICK_KEPT - 1);
+        if (kept.chunks[slot] != null && kept.keys[slot] == key) {
+            return kept.chunks[slot];
+        }
+        Cell[] cells = new Cell[256];
+        for (int z = 0; z < 16; z += 4) {
+            for (int x = 0; x < 16; x += 4) {
+                Cell cell = new Cell();
+                this.context.heightmap.applyRaw(cell, (chunkX << 4) + x + 2, (chunkZ << 4) + z + 2, false);
+                for (int k = 0; k < 16; k++) {
+                    cells[(z + (k >> 2)) * 16 + x + (k & 3)] = cell;
+                }
+            }
+        }
+        kept.keys[slot] = key;
+        kept.chunks[slot] = cells;
+        return cells;
+    }
+
+    /** Whether chunks were made before the climate was known (StackTiles.climateUnknown): they go as soon as it is. */
+    private volatile boolean early;
+
+    private boolean climateUnknown() {
+        return this.context.filters != null && this.context.filters.stackTiles() != null && this.context.filters.stackTiles().climateUnknown();
+    }
+
     public Cell[] getFilteredChunk(int chunkX, int chunkZ) {
+        if (QUICK.get()) {
+            return this.quickChunk(chunkX, chunkZ);
+        }
+        if (this.early && !this.climateUnknown()) {
+            synchronized (this) {
+                if (this.early) {
+                    this.clearChunks();
+                    this.early = false;
+                }
+            }
+        }
         long chunkKey = PosUtil.pack(chunkX, chunkZ);
         long gen = this.generation.id();
         WorldgenThreadCaches.ChunkMru mru = WorldgenThreadCaches.current().filteredChunkMru;
@@ -80,7 +154,14 @@ public class FilteredChunkCache {
             CountDownLatch inFlight = this.inFlightRegions.putIfAbsent(regionKey, latch);
             if (inFlight == null) {
                 try {
+                    boolean unknown = this.climateUnknown();
                     this.generateRegion(regionChunkX, regionChunkZ);
+                    if (unknown && !this.climateUnknown()) {
+                        // it became known meanwhile
+                        this.generateRegion(regionChunkX, regionChunkZ);
+                    } else if (unknown) {
+                        this.early = true;
+                    }
                 } finally {
                     this.inFlightRegions.remove(regionKey, latch);
                     latch.countDown();
@@ -89,6 +170,10 @@ public class FilteredChunkCache {
                     WorldgenPerfTracker.stats().filteredChunkCacheMisses++;
                 }
                 Cell[] generated = this.cache.get(chunkKey);
+                if (generated == null) {
+                    // forgotten already (early): made again
+                    continue;
+                }
                 mru.set(gen, chunkKey, generated);
                 return generated;
             } else {
@@ -224,6 +309,13 @@ public class FilteredChunkCache {
     }
 
     public void clear() {
+        if (this.context != null && this.context.filters != null && this.context.filters.stackTiles() != null) {
+            this.context.filters.stackTiles().forget();
+        }
+        this.clearChunks();
+    }
+
+    private void clearChunks() {
         this.cache.clear();
         this.evictionQueue.clear();
         this.inFlightRegions.clear();

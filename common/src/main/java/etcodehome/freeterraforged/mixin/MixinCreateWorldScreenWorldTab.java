@@ -49,7 +49,9 @@ public abstract class MixinCreateWorldScreenWorldTab {
 	private void ftf$syncFtfWorldControls(CreateWorldScreen screen, WorldCreationUiState uiState) {
 		boolean ftfSelected = this.ftf$isFtfWorldType(uiState.getWorldType());
 		if (ftfSelected) {
-			this.customizeTypeButton.active = !((CreateWorldScreenAccessor) (Object) screen).freeterraforged$isRecreated();
+			// Customize works when re-creating too: the world's own preset pack is copied in, and the editor writes a new
+			// one over it (as for a new world). Only the world type stays locked, below.
+			this.customizeTypeButton.active = true;
 		}
 		// Changing world types replaces selected dimensions, so keep a recreated FTF preset intact.
 		if (this.ftf$recreatingFtfWorld) {

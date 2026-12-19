@@ -213,6 +213,7 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
                                         neighborWaterYCache
                                 );
 
+                                // a hole in the ground is closed, the ground is never built up
                                 if (y > neighbourWaterY) {
                                     continue;
                                 }
@@ -335,7 +336,7 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
         // Reuse cached cell directly if the coordinate is within the current chunk bounds
         if (relX >= 0 && relX < 16 && relZ >= 0 && relZ < 16) {
             Cell cell = chunkCells[relX + (relZ * 16)];
-            return resolveNeighborGasketCeilingY(cell, levels);
+            return closedTo(cell, levels);
         }
 
         // Lazy computation & threadlocal caching for out of chunk coordinates
@@ -348,16 +349,20 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
             return cachedValue;
         }
 
-        Cell cachedNeighbor = CellSampler.getCachedOrLookup(
-                generatorContext.lookup,
-                targetX,
-                targetZ,
-                false
-        );
+        // (the raw land stands higher than the finished: by that, rivers were roofed over along chunk borders)
+        boolean finished = generatorContext.heightmap.extras().rivers;
+        Cell cachedNeighbor = finished && generatorContext.filteredChunkCache != null
+                ? generatorContext.filteredChunkCache.getFilteredChunk(targetX >> 4, targetZ >> 4)[(targetZ & 15) * 16 + (targetX & 15)]
+                : CellSampler.getCachedOrLookup(generatorContext.lookup, targetX, targetZ, false);
 
-        int computedY = resolveNeighborGasketCeilingY(cachedNeighbor, levels);
+        int computedY = closedTo(cachedNeighbor, levels);
         cache[cacheIndex] = computedY;
         return computedY;
+    }
+
+    /** How high the ground closes a river in: the rock under a glacier, not the ice. */
+    private static int closedTo(Cell cell, Levels levels) {
+        return cell.ice > 0.0F ? (int) cell.ice : resolveNeighborGasketCeilingY(cell, levels);
     }
 
     private static boolean isTerrainPaint(BlockState state) {

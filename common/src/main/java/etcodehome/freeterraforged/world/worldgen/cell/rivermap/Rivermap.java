@@ -66,6 +66,20 @@ public class Rivermap implements ExpiringEntry {
         }
     }
     
+    @Nullable
+    public VoronoiRiverCarver carver() {
+        return this.voronoiCarver;
+    }
+
+    /** Carves the rivers and lakes but for those that are gone. */
+    public void apply(Cell cell, float x, float z, VoronoiRiverCarver.Covered gone) {
+        if (this.voronoiCarver != null) {
+            this.voronoiCarver.apply(cell, x, z, gone);
+        } else {
+            this.apply(cell, x, z);
+        }
+    }
+
     @Override
     public long getTimestamp() {
         return this.timestamp;

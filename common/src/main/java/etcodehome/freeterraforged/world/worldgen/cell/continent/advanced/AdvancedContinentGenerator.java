@@ -46,10 +46,32 @@ public class AdvancedContinentGenerator extends AbstractContinent implements Sim
         bayNoise = Noises.add(bayNoise, 0.9F);
         bayNoise = Noises.frequency(bayNoise, frequency);
         this.bayNoise = bayNoise;
+        this.bays = !context.preset.filters().extras.landFixes ? null : new LostBays(this::rawValue, NoiseUtil.lerp(this.controlPoints.shallowOcean, this.controlPoints.beach, 0.12F), NoiseUtil.lerp(this.controlPoints.coast, this.controlPoints.inland, 0.12F));
     }
     
+    /** Fills the bays the coast's noise cuts inland, away from any sea. */
+    private final LostBays bays;
+
     @Override
     public void apply(Cell cell, float x, float y) {
+        float[] plain = PLAIN.get();
+        plain[0] = 0.0F;
+        this.applyRaw(cell, x, y);
+        if (this.bays != null && plain[0] > 0.0F) {
+            cell.controlPoint = this.bays.fill(x, y, cell.controlPoint, plain[0]);
+        }
+    }
+
+    /** The distance value last worked out on this thread as it was before the coast's noise; 0 where there is no continent. */
+    private static final ThreadLocal<float[]> PLAIN = ThreadLocal.withInitial(() -> new float[1]);
+
+    private float rawValue(float x, float y) {
+        Cell cell = new Cell();
+        this.applyRaw(cell, x, y);
+        return cell.controlPoint;
+    }
+
+    private void applyRaw(Cell cell, float x, float y) {
         float wx = this.warp.getX(x, y, 0);
         float wy = this.warp.getZ(x, y, 0);
         x = wx * this.frequency;
@@ -141,6 +163,7 @@ public class AdvancedContinentGenerator extends AbstractContinent implements Sim
         distance = this.getVariedDistanceValue(cellX, cellY, distance);
         distance = NoiseUtil.sqrt(distance);
         distance = NoiseUtil.map(distance, 0.05F, 0.25F, 0.2F);
+        PLAIN.get()[0] = distance;
         distance = this.getCoastalDistanceValue(x, y, distance);
         if (distance < this.controlPoints.inland && distance >= this.controlPoints.shallowOcean) {
             distance = this.getCoastalDistanceValue(x, y, distance);

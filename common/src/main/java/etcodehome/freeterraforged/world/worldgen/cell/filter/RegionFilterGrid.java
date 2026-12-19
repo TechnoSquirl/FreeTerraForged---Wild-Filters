@@ -3,6 +3,7 @@ package etcodehome.freeterraforged.world.worldgen.cell.filter;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.RawChunkCache;
+import etcodehome.freeterraforged.world.worldgen.cell.heightmap.TestPlots;
 
 /**
  * Multi-chunk filter grid that aligns to fixed 4x4 chunk regions (64x64 blocks).
@@ -49,6 +50,7 @@ public class RegionFilterGrid implements FilterGrid {
         int maxBlockZ = this.blockZ + TOTAL_SIZE - 1;
 
         RawChunkCache rawCache = context != null ? context.rawChunkCache : null;
+        boolean plots = TestPlots.on(context);
         if (rawCache == null) {
             return;
         }
@@ -80,7 +82,9 @@ public class RegionFilterGrid implements FilterGrid {
                 int startGx = startBx - this.blockX;
                 int lenX = endBx - startBx + 1;
 
-                Cell[] raw = rawCache.getRawChunk(cx, cz);
+                Cell[] raw = plots
+                    ? rawCache.getRawChunk(TestPlots.landChunk(cx), TestPlots.landChunk(cz))
+                    : rawCache.getRawChunk(cx, cz);
 
                 for (int z = 0; z < lenZ; z++) {
                     int srcRow = (startLz + z) * CHUNK_SIZE + startLx;

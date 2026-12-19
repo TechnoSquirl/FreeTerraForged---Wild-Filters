@@ -1,5 +1,7 @@
 package etcodehome.freeterraforged.world.worldgen.densityfunction;
 
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import com.mojang.serialization.MapCodec;
@@ -18,23 +20,26 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.util.KeyDispatchDataCodec;
 import net.minecraft.util.StringRepresentable;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.WorldSettings.ControlPoints;
+import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.WorldgenThreadCaches;
 import etcodehome.freeterraforged.world.worldgen.biome.Continentalness;
 import etcodehome.freeterraforged.world.worldgen.biome.ReferenceWeirdness;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
+import etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Heightmap;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.WorldLookup;
 import etcodehome.freeterraforged.world.worldgen.cell.terrain.TerrainCategory;
 import etcodehome.freeterraforged.world.worldgen.cell.terrain.TerrainType;
+import etcodehome.freeterraforged.world.worldgen.densityfunction.tile.StackTiles;
 import etcodehome.freeterraforged.world.worldgen.noise.NoiseUtil;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
 
 public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, DensityFunction fallback) implements MarkerFunction.Mapped {
 	public CellSampler {
-		java.util.Objects.requireNonNull(deferredLookup, "deferredLookup");
-		java.util.Objects.requireNonNull(field, "field");
+		Objects.requireNonNull(deferredLookup, "deferredLookup");
+		Objects.requireNonNull(field, "field");
 		fallback = fallback != null ? fallback : DensityFunctions.zero();
 	}
 
@@ -59,8 +64,8 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 	 * be nested and must be closed in stack order on the thread that opened them.
 	 */
 	public static LookupScope pushLookupOverride(WorldLookup owner, LookupOverride lookup) {
-		java.util.Objects.requireNonNull(owner, "world lookup");
-		java.util.Objects.requireNonNull(lookup, "cell lookup override");
+		Objects.requireNonNull(owner, "world lookup");
+		Objects.requireNonNull(lookup, "cell lookup override");
 		LookupFrame previous = LOOKUP_OVERRIDE.get();
 		LookupFrame frame = new LookupFrame(owner, lookup, previous);
 		LOOKUP_OVERRIDE.set(frame);
@@ -187,7 +192,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 			this.lastPos = Long.MAX_VALUE;
 			this.lastLookupId = WorldgenThreadCaches.INVALID_GENERATION;
 			this.valid = false;
-			java.util.Arrays.fill(this.tableValid, false);
+			Arrays.fill(this.tableValid, false);
 		}
 
 		void ensureOwner(WorldLookup lookup) {
@@ -195,7 +200,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 			if (this.lastLookupId != lookupId) {
 				this.lastLookupId = lookupId;
 				this.valid = false;
-				java.util.Arrays.fill(this.tableValid, false);
+				Arrays.fill(this.tableValid, false);
 			}
 		}
 
@@ -227,7 +232,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 			if (this.lastLookupId != lookupId) {
 				this.lastLookupId = lookupId;
 				this.valid = false;
-				java.util.Arrays.fill(this.tableValid, false);
+				Arrays.fill(this.tableValid, false);
 			}
 			if (this.valid && this.lastPos == packedPos && (this.lastSampleClimate || !sampleClimate)) {
 				if (WorldgenPerfTracker.ACTIVE) {
@@ -256,7 +261,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 			}
 			this.valid = false;
 			this.tableValid[slot] = false;
-			etcodehome.freeterraforged.world.worldgen.GeneratorContext genCtx = lookup.getContext();
+			GeneratorContext genCtx = lookup.getContext();
 			Cell cachedCell = null;
 			if (genCtx != null && genCtx.filteredChunkCache != null) {
 				cachedCell = genCtx.filteredChunkCache.getExistingFilteredCell(blockX, blockZ);
@@ -265,6 +270,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 				slotCell.copyFrom(cachedCell);
 			} else if (!WorldgenPerfTracker.ACTIVE) {
 				lookup.applyCell(slotCell.reset(), blockX, blockZ, false, sampleClimate);
+				finish(genCtx, slotCell, blockX, blockZ);
 			} else {
 				WorldgenPerfTracker.ThreadStats ts = WorldgenPerfTracker.stats();
 				ts.cellSamplerCache2dMisses++;
@@ -274,6 +280,7 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 				}
 				try {
 					lookup.applyCell(slotCell.reset(), blockX, blockZ, false, sampleClimate);
+					finish(genCtx, slotCell, blockX, blockZ);
 				} finally {
 					ts.currentCaller = prev;
 				}
@@ -289,6 +296,21 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 		}
 	}
 	
+	/**
+	 * A cell looked up before its chunk's finished cells exist holds the land as it is before any filter. Biome depth
+	 * (ClimateDepthFunction), the Still Life bridge's climate and the other readers of this sampler must see the finished
+	 * surface instead, or land the filters lowered reads as underground (cave biomes, sculk, at the surface): the height is
+	 * taken from the filter stack's tiles (StackTiles.finish), which the chunk is about to be built from anyway.
+	 */
+	static void finish(GeneratorContext context, Cell cell, int blockX, int blockZ) {
+		if (context != null && context.filters != null) {
+			StackTiles tiles = context.filters.stackTiles();
+			if (tiles != null) {
+				tiles.finish(cell, blockX, blockZ);
+			}
+		}
+	}
+
 	public class CacheChunk implements MarkerFunction.Mapped {
 		@Nullable
 		private final Cell[] chunkCells;
@@ -335,9 +357,9 @@ public record CellSampler(Supplier<WorldLookup> deferredLookup, Field field, Den
 			int relX = bx - this.minBlockX;
 			int relZ = bz - this.minBlockZ;
 			if (this.chunkCells != null && relX >= -1 && relX <= 16 && relZ >= -1 && relZ <= 16
-					&& (this.chunkCells.length >= etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid.HOLDER_ARRAY_LENGTH
+					&& (this.chunkCells.length >= ChunkFilterGrid.HOLDER_ARRAY_LENGTH
 						|| (relX >= 0 && relX < 16 && relZ >= 0 && relZ < 16))) {
-				cell = etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid.getPaddedCell(this.chunkCells, relX, relZ);
+				cell = ChunkFilterGrid.getPaddedCell(this.chunkCells, relX, relZ);
 				if (this.perfStats != null) {
 					this.perfStats.cellSamplerChunkHits++;
 					this.perfStats.fieldReadCounts[CellSampler.this.field.ordinal()]++;

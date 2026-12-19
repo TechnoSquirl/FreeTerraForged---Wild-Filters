@@ -6,19 +6,24 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.FeatureSorter.StepFeatureData;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
+import etcodehome.freeterraforged.world.worldgen.feature.ChunkPasses;
 import etcodehome.freeterraforged.world.worldgen.runtime.BiomeDecorationPlan;
 import etcodehome.freeterraforged.world.worldgen.runtime.PlanBackedBiomeDecoration;
 
@@ -81,6 +86,27 @@ public abstract class MixinPlanBackedBiomeDecoration {
 	) {
 		BiomeDecorationPlan plan = this.ftf$activePlan();
 		return plan == null ? original.call(source) : plan.possibleBiomes();
+	}
+
+	/**
+	 * Our passes over the blocks (ChunkPasses), round the whole of a chunk's decoration in worlds FTF generates: the cuts into the
+	 * rock before any feature is placed, the finish once every feature has done its cutting, and so before lighting.
+	 */
+	@WrapMethod(method = "applyBiomeDecoration")
+	private void ftf$chunkPasses(
+		WorldGenLevel level,
+		ChunkAccess chunk,
+		StructureManager structureManager,
+		Operation<Void> original
+	) {
+		Object generator = this;
+		if (!(generator instanceof PlanBackedBiomeDecoration)) {
+			original.call(level, chunk, structureManager);
+			return;
+		}
+		ChunkPasses.early(level, chunk);
+		original.call(level, chunk, structureManager);
+		ChunkPasses.late(level, chunk);
 	}
 
 	private BiomeDecorationPlan ftf$activePlan() {

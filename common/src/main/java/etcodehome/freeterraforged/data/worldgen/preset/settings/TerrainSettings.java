@@ -2,6 +2,7 @@ package etcodehome.freeterraforged.data.worldgen.preset.settings;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.Optional;
 
 public class TerrainSettings {
 	public static final Codec<TerrainSettings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -53,8 +54,13 @@ public class TerrainSettings {
     		Codec.FLOAT.fieldOf("globalHorizontalScale").forGetter((o) -> o.globalHorizontalScale),
     		Codec.BOOL.fieldOf("fancyMountains").forGetter((o) -> o.fancyMountains),
     		Codec.BOOL.optionalFieldOf("legacyMountainScaling", true).forGetter((o) -> o.legacyMountainScaling),
-    		Codec.FLOAT.optionalFieldOf("mountainVariety", 0.0F).forGetter((o) -> o.mountainVariety)
-    	).apply(instance, General::new));
+    		Codec.FLOAT.optionalFieldOf("mountainVariety", 0.0F).forGetter((o) -> o.mountainVariety),
+    		Zones.CODEC.optionalFieldOf("zones").forGetter((o) -> Optional.ofNullable(o.zones))
+    	).apply(instance, (seed, region, vertical, horizontal, fancy, legacy, variety, zones) -> {
+    		General general = new General(seed, region, vertical, horizontal, fancy, legacy, variety);
+    		general.zones = zones.orElse(null);
+    		return general;
+    	}));
 
         public int terrainSeedOffset;
         public int terrainRegionSize;
@@ -63,6 +69,8 @@ public class TerrainSettings {
         public boolean fancyMountains;
         public boolean legacyMountainScaling;
         public float mountainVariety;
+        /** Land in zones with mountain walls between them, or null: FreeTerraForged's own regions. */
+        public Zones zones;
 
         public General(int terrainSeedOffset, int terrainRegionSize, float globalVerticalScale, float globalHorizontalScale, boolean fancyMountains, boolean legacyMountainScaling, float mountainVariety) {
         	this.terrainSeedOffset = terrainSeedOffset;
@@ -75,10 +83,25 @@ public class TerrainSettings {
         }
 
         public General copy() {
-        	return new General(this.terrainSeedOffset, this.terrainRegionSize, this.globalVerticalScale, this.globalHorizontalScale, this.fancyMountains, this.legacyMountainScaling, this.mountainVariety);
+        	General general = new General(this.terrainSeedOffset, this.terrainRegionSize, this.globalVerticalScale, this.globalHorizontalScale, this.fancyMountains, this.legacyMountainScaling, this.mountainVariety);
+        	general.zones = this.zones;
+        	return general;
         }
     }
     
+    /** All in blocks, but for open: the share of borders without a wall. */
+    public record Zones(float size, float wallWidth, float wallHeight, float passWidth, float open, boolean fantasy) {
+    	public static final Codec<Zones> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+    		Codec.floatRange(500.0F, 20000.0F).fieldOf("size").forGetter(Zones::size),
+    		Codec.floatRange(50.0F, 5000.0F).fieldOf("wallWidth").forGetter(Zones::wallWidth),
+    		Codec.floatRange(0.0F, 600.0F).fieldOf("wallHeight").forGetter(Zones::wallHeight),
+    		Codec.floatRange(20.0F, 2000.0F).fieldOf("passWidth").forGetter(Zones::passWidth),
+    		Codec.floatRange(0.0F, 1.0F).fieldOf("open").forGetter(Zones::open),
+    		// some zones out of a story (Themes)
+    		Codec.BOOL.optionalFieldOf("fantasy", false).forGetter(Zones::fantasy)
+    	).apply(instance, Zones::new));
+    }
+
     public static class Terrain {
     	public static final Codec<Terrain> CODEC = RecordCodecBuilder.create(instance -> instance.group(
     		Codec.FLOAT.fieldOf("weight").forGetter((o) -> o.weight),

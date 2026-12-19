@@ -4,6 +4,7 @@ import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.WorldgenThreadCaches;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.CellLookup;
+import etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid;
 import etcodehome.freeterraforged.world.worldgen.cell.terrain.TerrainType;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
@@ -68,7 +69,7 @@ public class WorldLookup implements CellLookup {
 			if (cached == null && load) {
 				Cell[] chunkCells = this.context.filteredChunkCache.getFilteredChunk(x >> 4, z >> 4);
 				if (chunkCells != null) {
-					cached = etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid.getPaddedCell(
+					cached = ChunkFilterGrid.getPaddedCell(
 						chunkCells, x & 15, z & 15
 					);
 				}
@@ -128,6 +129,9 @@ public class WorldLookup implements CellLookup {
 					int z = cz + dz;
 					this.compute(neighbour.reset(), x, z, false);
 					float height = Math.max(neighbour.height, this.waterLevel);
+					if (this.heightmap.extras().rivers && (neighbour.terrain.isRiver() || neighbour.terrain.isLake())) {
+						height = Math.max(height, neighbour.riverWaterLevel);
+					}
 					totalHeightDif += Math.abs(cell.height - height);
 				}
 			}

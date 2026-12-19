@@ -101,7 +101,7 @@ public class MiscellaneousPage extends PresetEditorPage {
 	
 	@Override
 	public Optional<Page> previous() {
-		return Optional.of(new ErosionFilterSettingsPage(this.screen));
+		return Optional.of(new TerrainFilterPage(this.screen));
 	}
 
 	@Override

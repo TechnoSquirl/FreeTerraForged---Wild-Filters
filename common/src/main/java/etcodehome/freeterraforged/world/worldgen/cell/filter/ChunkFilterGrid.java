@@ -4,6 +4,7 @@ import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Heightmap;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.RawChunkCache;
+import etcodehome.freeterraforged.world.worldgen.cell.heightmap.TestPlots;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 
@@ -36,6 +37,7 @@ public class ChunkFilterGrid implements FilterGrid {
         this.blockZ = minBlockZ - BORDER;
 
         RawChunkCache rawCache = context != null ? context.rawChunkCache : null;
+        boolean plots = TestPlots.on(context);
         if (rawCache == null) {
             this.initDirect(chunkX, chunkZ, context != null ? context.heightmap : null);
             return;
@@ -55,7 +57,9 @@ public class ChunkFilterGrid implements FilterGrid {
                 int startGx = (dx == -1) ? 0 : (dx == 0 ? 12 : 28);
                 int lenX = endLx - startLx + 1;
 
-                Cell[] raw = rawCache.getRawChunk(nx, nz);
+                Cell[] raw = plots
+                    ? rawCache.getRawChunk(TestPlots.landChunk(nx), TestPlots.landChunk(nz))
+                    : rawCache.getRawChunk(nx, nz);
 
                 for (int z = 0; z < lenZ; z++) {
                     int lz = startLz + z;

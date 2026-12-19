@@ -1,5 +1,6 @@
 package etcodehome.freeterraforged.world.worldgen;
 
+import etcodehome.freeterraforged.world.worldgen.biome.BiomeSurfaceEnvelope;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.util.Seed;
 
@@ -16,8 +17,8 @@ import etcodehome.freeterraforged.world.worldgen.noise.module.Noise;
 
 public class GeneratorContext implements AutoCloseable {
     private final WorldgenThreadCaches.Generation cacheGeneration = WorldgenThreadCaches.newGeneration();
-    public final etcodehome.freeterraforged.world.worldgen.biome.BiomeSurfaceEnvelope biomeSurfaceEnvelope =
-        new etcodehome.freeterraforged.world.worldgen.biome.BiomeSurfaceEnvelope();
+    public final BiomeSurfaceEnvelope biomeSurfaceEnvelope =
+        new BiomeSurfaceEnvelope();
     public Seed seed;
     public final Levels levels;
     public Preset preset;
@@ -30,7 +31,7 @@ public class GeneratorContext implements AutoCloseable {
     public WorldLookup lookup;
     
     public GeneratorContext(Preset preset, HolderGetter<Noise> noiseLookup, long seed) {
-        this.preset = preset;
+        this.preset = preset.acting();
         PresetManager.PM.ingestFromPreset(preset);
         this.levels = new Levels(preset.world().properties);
         this.noiseLookup = noiseLookup;
@@ -71,6 +72,9 @@ public class GeneratorContext implements AutoCloseable {
 	public void close() {
 		this.cacheGeneration.invalidate();
 		this.biomeSurfaceEnvelope.clear();
+		if (this.filters != null && this.filters.stackTiles() != null) {
+			this.filters.stackTiles().clear();
+		}
 		if (this.filteredChunkCache != null) {
 			this.filteredChunkCache.clear();
 		}

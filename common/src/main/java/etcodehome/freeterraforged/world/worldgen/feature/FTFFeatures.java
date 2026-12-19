@@ -5,6 +5,7 @@ import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.DiskConfiguration;
 import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfiguration;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import etcodehome.freeterraforged.platform.RegistryUtil;
 import etcodehome.freeterraforged.world.worldgen.feature.chance.ChanceFeature;
 import etcodehome.freeterraforged.world.worldgen.feature.template.TemplateFeature;
@@ -18,6 +19,10 @@ public class FTFFeatures {
 	public static final Feature<DecorateSnowFeature.Config> DECORATE_SNOW = register("decorate_snow", new DecorateSnowFeature(DecorateSnowFeature.Config.CODEC));
 	public static final Feature<SwampSurfaceFeature.Config> SWAMP_SURFACE = register("swamp_surface", new SwampSurfaceFeature(SwampSurfaceFeature.Config.CODEC));
 	public static final Feature<NoneFeatureConfiguration> RIVER_GASKET = register("river_gasket", new RiverGasketFeature(NoneFeatureConfiguration.CODEC));
+
+	public static final Feature<NoneFeatureConfiguration> GLACIER_ICE = register("glacier_ice", new GlacierIceFeature(NoneFeatureConfiguration.CODEC));
+	public static final Feature<TreeConfiguration> LOD_TREE = register("lod_tree", new LodTreeFeature(TreeConfiguration.CODEC));
+	public static final Feature<RealChunksFeature.Config> REAL_CHUNKS = register("real_chunks", new RealChunksFeature(RealChunksFeature.Config.CODEC));
 
 	public static void bootstrap() {
 

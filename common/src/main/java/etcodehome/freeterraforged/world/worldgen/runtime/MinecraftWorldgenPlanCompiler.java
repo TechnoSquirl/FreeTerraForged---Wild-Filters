@@ -3,19 +3,25 @@ package etcodehome.freeterraforged.world.worldgen.runtime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.IdentityHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.CancellationException;
 import java.util.LinkedHashMap;
+import java.util.stream.Collectors;
 
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -37,7 +43,9 @@ import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorList;
 import etcodehome.freeterraforged.FTFCommon;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
+import etcodehome.freeterraforged.world.worldgen.biome.ThemeBiome;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeBanding;
+import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeClimatePolicy;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeSurfaceProtection;
 import etcodehome.freeterraforged.world.worldgen.biome.SurfaceBiomeFilter;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeTags;
@@ -155,10 +163,10 @@ public final class MinecraftWorldgenPlanCompiler {
 		logBiomeReplacementPlan(plan, purpose);
 		if (FTFCommon.LOGGER.isDebugEnabled()) {
 			Map<CapabilityState, Long> states = plan.report().nodes().stream().collect(
-				java.util.stream.Collectors.groupingBy(
+				Collectors.groupingBy(
 					CapabilityNodeReport::state,
-					() -> new java.util.EnumMap<>(CapabilityState.class),
-					java.util.stream.Collectors.counting()
+					() -> new EnumMap<>(CapabilityState.class),
+					Collectors.counting()
 				)
 			);
 			FTFCommon.LOGGER.debug(
@@ -169,7 +177,7 @@ public final class MinecraftWorldgenPlanCompiler {
 				owner.tagEpoch().sequence(),
 				owner.biomeReplacementConfig().revision(),
 				owner.contributionRevision().revisions(),
-				String.format(java.util.Locale.ROOT, "%.3f", (System.nanoTime() - started) / 1_000_000.0D),
+				String.format(Locale.ROOT, "%.3f", (System.nanoTime() - started) / 1_000_000.0D),
 				plan.report().nodes().size(),
 				states
 			);
@@ -347,7 +355,7 @@ public final class MinecraftWorldgenPlanCompiler {
 				failure,
 				new BiomeReplacementPlan(
 					owner.biomeReplacementConfig(), owner.dimension().location(),
-					Map.of(), java.util.Set.of(), java.util.Set.of(),
+					Map.of(), Set.of(), Set.of(),
 					owner.biomeReplacementConfig().config().diagnostics()
 				)
 			)
@@ -979,14 +987,14 @@ public final class MinecraftWorldgenPlanCompiler {
 
 		@Override
 		public Climate.TargetPoint sample(int identityQuartX, int identityQuartY, int identityQuartZ) {
-			boolean prev = etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeClimatePolicy.beginSkipBanding();
+			boolean prev = UndergroundBiomeClimatePolicy.beginSkipBanding();
 			try {
 				Climate.TargetPoint identitySample = this.samplerDecoration.sample(
 					this.sampler, identityQuartX, identityQuartY, identityQuartZ
 				);
 				return this.providers.projectTarget(this.domain, this.usedFallback, identitySample);
 			} finally {
-				etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeClimatePolicy.endSkipBanding(prev);
+				UndergroundBiomeClimatePolicy.endSkipBanding(prev);
 			}
 		}
 	}
@@ -1005,7 +1013,7 @@ public final class MinecraftWorldgenPlanCompiler {
 		TerrainBiomeRoleSelection terrainRoles = new TerrainBiomeRoleSelection(providers);
 		if (purpose == WorldgenCompilationPurpose.BIOME_PREVIEW) {
 			Map<ResourceLocation, SurfaceBiomeFilter<Holder<Biome>>> filters = providers.providers().stream()
-				.collect(java.util.stream.Collectors.toUnmodifiableMap(
+				.collect(Collectors.toUnmodifiableMap(
 					WorldgenPlans.ProviderDomain::id,
 					domain -> surfaceFilter(domain.candidates())
 				));
@@ -1026,7 +1034,7 @@ public final class MinecraftWorldgenPlanCompiler {
 		}
 		Preset preset = selectionPreset(owner);
 		Map<ResourceLocation, UndergroundBiomeBanding.Layout<Holder<Biome>>> layouts = providers.providers().stream()
-			.collect(java.util.stream.Collectors.toUnmodifiableMap(
+			.collect(Collectors.toUnmodifiableMap(
 				WorldgenPlans.ProviderDomain::id,
 				domain -> UndergroundBiomeBanding.apply(
 					preset, domain.candidates(), owner.seed(),
@@ -1148,7 +1156,7 @@ public final class MinecraftWorldgenPlanCompiler {
 			new IdentityHashMap<>();
 		Map<PlacedFeature, ChunkLocalPlacementClassifier.Classification> chunkLocalClassifications =
 			new IdentityHashMap<>();
-		Map<ResourceKey<Biome>, List<net.minecraft.core.HolderSet<PlacedFeature>>> featuresByBiome =
+		Map<ResourceKey<Biome>, List<HolderSet<PlacedFeature>>> featuresByBiome =
 			new LinkedHashMap<>();
 		List<Holder.Reference<BiomeModifier>> modifiers = owner.lookups()
 			.lookup(FTFRegistries.BIOME_MODIFIER)
@@ -1157,16 +1165,16 @@ public final class MinecraftWorldgenPlanCompiler {
 				.toList())
 			.orElse(List.of());
 		Map<ResourceKey<Biome>, BiomeGenerationSettings> generationSettings =
-			compileRegisteredBiomeGenerationSettings(owner, generator, modifiers);
+			fitThemes(withoutIce(compileRegisteredBiomeGenerationSettings(owner, generator, modifiers)), biomes);
 		for (Holder<Biome> biome : biomes) {
 			ResourceKey<Biome> biomeKey = biome.unwrapKey().orElseThrow(
 				() -> new IllegalStateException("Selected biome is not registry-keyed")
 			);
-			List<net.minecraft.core.HolderSet<PlacedFeature>> steps = generationSettings.get(biomeKey)
+			List<HolderSet<PlacedFeature>> steps = generationSettings.get(biomeKey)
 				.features()
 				.stream()
-				.map(step -> net.minecraft.core.HolderSet.direct(step.stream().toList()))
-				.collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+				.map(step -> HolderSet.direct(step.stream().toList()))
+				.collect(Collectors.toCollection(ArrayList::new));
 			featuresByBiome.put(biomeKey, List.copyOf(steps));
 			for (int step = 0; step < steps.size(); step++) {
 				int index = 0;
@@ -1224,6 +1232,72 @@ public final class MinecraftWorldgenPlanCompiler {
 		);
 	}
 
+	/** Stacks of ice discs that lay across rivers, and icebergs: there are our own (Icebergs). Shelves of giant mushrooms with lights, a cave's, that stuck out of mountainsides. */
+	private static final Set<String> NOT_PLACED = Set.of(
+		"still_life:pf_other/ground/ice_sheet", "still_life:pf_other/ground/ice_sheet_rare", "still_life:pf_other/ground/icebergs",
+		"minecraft:iceberg_packed", "minecraft:iceberg_blue",
+		"still_life:pf_foliage/groups/huge_shelf_mushrooms", "still_life:pf_foliage/groups/huge_glowing_shelf_mushrooms"
+	);
+
+	private static boolean placed(Holder<PlacedFeature> feature) {
+		return feature.unwrapKey().map(key -> !NOT_PLACED.contains(key.location().toString())).orElse(true);
+	}
+
+	private static Map<ResourceKey<Biome>, BiomeGenerationSettings> withoutIce(Map<ResourceKey<Biome>, BiomeGenerationSettings> settings) {
+		Map<ResourceKey<Biome>, BiomeGenerationSettings> all = new LinkedHashMap<>(settings);
+		settings.forEach((key, was) -> {
+			if (was.features().stream().allMatch(step -> step.stream().allMatch(MinecraftWorldgenPlanCompiler::placed))) {
+				return;
+			}
+			BiomeGenerationSettings.PlainBuilder builder = new BiomeGenerationSettings.PlainBuilder();
+			for (GenerationStep.Carving step : GenerationStep.Carving.values()) {
+				was.getCarvers(step).forEach(carver -> builder.addCarver(step, carver));
+			}
+			for (int step = 0; step < was.features().size(); step++) {
+				for (Holder<PlacedFeature> feature : was.features().get(step)) {
+					if (placed(feature)) {
+						builder.addFeature(step, feature);
+					}
+				}
+			}
+			all.put(key, builder.build());
+		});
+		return Map.copyOf(all);
+	}
+
+	/** Puts what the biomes of themes place into the order the world's other biomes have (FeatureOrder). */
+	private static Map<ResourceKey<Biome>, BiomeGenerationSettings> fitThemes(
+		Map<ResourceKey<Biome>, BiomeGenerationSettings> settings,
+		List<Holder<Biome>> biomes
+	) {
+		Set<String> ids = new HashSet<>(List.of(ThemeBiome.IDS));
+		List<ResourceKey<Biome>> others = new ArrayList<>(), added = new ArrayList<>();
+		for (Holder<Biome> biome : biomes) {
+			biome.unwrapKey().ifPresent(key -> {
+				String id = key.location().toString();
+				(id.startsWith("natures_spirit:") && ids.contains(id) ? added : others).add(key);
+			});
+		}
+		if (added.isEmpty()) {
+			return settings;
+		}
+		Map<ResourceKey<Biome>, BiomeGenerationSettings> all = new LinkedHashMap<>(settings);
+		FeatureOrder.fit(others, added, key -> settings.get(key).features()).forEach((key, steps) -> {
+			BiomeGenerationSettings was = settings.get(key);
+			BiomeGenerationSettings.PlainBuilder builder = new BiomeGenerationSettings.PlainBuilder();
+			for (GenerationStep.Carving step : GenerationStep.Carving.values()) {
+				was.getCarvers(step).forEach(carver -> builder.addCarver(step, carver));
+			}
+			for (int step = 0; step < steps.size(); step++) {
+				for (Holder<PlacedFeature> feature : steps.get(step)) {
+					builder.addFeature(step, feature);
+				}
+			}
+			all.put(key, builder.build());
+		});
+		return Map.copyOf(all);
+	}
+
 	static Map<ResourceKey<Biome>, BiomeGenerationSettings> compileRegisteredBiomeGenerationSettings(
 		WorldgenOwner owner,
 		ChunkGenerator generator,
@@ -1250,19 +1324,19 @@ public final class MinecraftWorldgenPlanCompiler {
 		List<Holder.Reference<BiomeModifier>> modifiers
 	) {
 		BiomeGenerationSettings realized = realizedGenerationSettings(generator, biome);
-		List<net.minecraft.core.HolderSet<PlacedFeature>> features = realized.features()
+		List<HolderSet<PlacedFeature>> features = realized.features()
 			.stream()
-			.map(step -> net.minecraft.core.HolderSet.direct(step.stream().toList()))
-			.collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+			.map(step -> HolderSet.direct(step.stream().toList()))
+			.collect(Collectors.toCollection(ArrayList::new));
 		for (Holder.Reference<BiomeModifier> modifier : modifiers) {
 			int step = modifier.value().step().ordinal();
 			while (features.size() <= step) {
-				features.add(net.minecraft.core.HolderSet.direct());
+				features.add(HolderSet.direct());
 			}
 			List<Holder<PlacedFeature>> updated = modifier.value().apply(
 				biome, features.get(step).stream().toList(), owner.lookups()
 			);
-			features.set(step, net.minecraft.core.HolderSet.direct(updated));
+			features.set(step, HolderSet.direct(updated));
 		}
 		BiomeGenerationSettings.PlainBuilder builder = new BiomeGenerationSettings.PlainBuilder();
 		for (GenerationStep.Carving step : GenerationStep.Carving.values()) {

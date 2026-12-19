@@ -43,9 +43,14 @@ public class Cell {
     public float controlPoint;
 
     public float waterTable;
+    /** The land's height and erosion before any river was carved into it (Heightmap.applyRivers): a real place's land starts from there. */
+    public float uncarved;
+    public float uncarvedErosion;
     public float continentDistance;
     public float terrainRegionId;
     public float terrainRegionEdge;
+    /** In a land of zones: 0 on the border between two, 1 where the zone is all its own. */
+    public float zoneInner;
     public float terrainRegionCenterX;
     public float terrainRegionCenterZ;
     public float biomeRegionId;
@@ -75,6 +80,16 @@ public class Cell {
     public RiverCarverSettings.RiverZone riverZone = RiverCarverSettings.RiverZone.None;
     public byte flowAngle;
     public boolean hasFlow;
+    /** How far the ground lies below the ground around it, in blocks: above 0 in hollows and gullies, below 0 on ridges and spurs (see Hollows). */
+    public float hollow;
+    /** How far the highest ground within about 12 blocks rises above this column, in blocks: a cliff or steep slope above it. */
+    public float above;
+    /** How much of this column's land is an add-on's (LandAddon): 0 none of it, 1 and over wholly. */
+    public float addon;
+    /** The water surface (block y) of an add-on's own water here, or 0 where there is none. */
+    public float addonWater;
+    /** The height (blocks) of the rock under a glacier's ice here, whose surface is the cell's height; below 0 in its meltwater; 0 elsewhere. */
+    public float ice;
 
     public Cell() {
         this.biomeRegionEdge = 1.0F;
@@ -95,6 +110,7 @@ public class Cell {
         this.continentDistance = other.continentDistance;
         this.terrainRegionId = other.terrainRegionId;
         this.terrainRegionEdge = other.terrainRegionEdge;
+        this.zoneInner = other.zoneInner;
         this.terrainRegionCenterX = other.terrainRegionCenterX;
         this.terrainRegionCenterZ = other.terrainRegionCenterZ;
         this.biomeRegionId = other.biomeRegionId;
@@ -119,9 +135,16 @@ public class Cell {
         this.riverWaterLevel = other.riverWaterLevel;
         this.riverZone = other.riverZone;
         this.waterTable = other.waterTable;
+        this.uncarved = other.uncarved;
+        this.uncarvedErosion = other.uncarvedErosion;
         this.flowAngle = other.flowAngle;
         this.hasFlow = other.hasFlow;
         this.globalContinentScale = other.globalContinentScale;
+        this.hollow = other.hollow;
+        this.above = other.above;
+        this.addon = other.addon;
+        this.addonWater = other.addonWater;
+        this.ice = other.ice;
     }
 
     public Cell reset() {

@@ -984,6 +984,8 @@ public final class VoronoiHydrologySolver {
         float baseHeadRadius = Math.clamp(settings.channels.bedWidth * 0.14F, 1.35F, 3.6F);
         float invStreamHeadQ = 1.0F / Math.max(1.0e-5F, streamHeadQ);
 
+        boolean finish = heightmap.extras().rivers;
+        float[] distanceFromSource = !finish ? null : longestDistanceFromSource(mesh, isRiverNode, topo, activeDownstream, qt);
         // Start points: stream heads (riverInDeg == 0) and confluences (riverInDeg >= 2)
         for (int start = 0; start < n; start++) {
             if (!isRiverNode[start]) continue;
@@ -1079,6 +1081,11 @@ public final class VoronoiHydrologySolver {
                     depthFactor = (float) Math.exp(0.22 * logQ);
                 }
 
+                if (finish) {
+                    float downstreamGrowth = downstreamGrowth(distanceFromSource[u]);
+                    widthFactor *= downstreamGrowth * (float) Math.pow(qRatio, 0.06);
+                    depthFactor *= 1.0F + 0.3F * (downstreamGrowth - 1.0F);
+                }
                 float bedR = Math.clamp(baseHeadRadius * widthFactor, 1.35F, maxBedRadius);
                 // Taper gently at the very headwater tip (refined smoothly along arc length in buildSmoothedReach)
                 if (i == 0 && riverInDeg[start] == 0) {
@@ -1100,7 +1107,8 @@ public final class VoronoiHydrologySolver {
                 }
 
                 rBedR[i] = bedR;
-                rBedD[i] = Math.clamp(2.2F * unit * depthFactor, 1.8F * unit, maxBedDepth * 1.25F);
+                rBedD[i] = finish ? shallowDepth(depthFactor, unit, maxBedDepth)
+                        : Math.clamp(2.2F * unit * depthFactor, 1.8F * unit, maxBedDepth * 1.25F);
                 // Compact banks on fine headwaters, opening into broad valleys as discharge swells
                 float sizeT = Math.clamp((bedR - 1.4F) / 12.6F, 0.0F, 1.0F);
                 float bankMult = 1.35F + 1.30F * sizeT;
@@ -1275,7 +1283,8 @@ public final class VoronoiHydrologySolver {
         }
         } // end endorheic reconnection loop
 
-        HydrologyGraph.RiverReach[] finalReaches = grounded.reaches();
+        HydrologyGraph.RiverReach[] finalReaches = !heightmap.extras().rivers ? grounded.reaches()
+                : RiverFinish.apply(heightmap, grounded.reaches(), grounded.lakes(), grounded.floodplains(), levels);
         HydrologyGraph.FloodplainZone[] finalFloodplains = grounded.floodplains();
 
         long tIslStart = System.nanoTime();
@@ -1307,6 +1316,74 @@ public final class VoronoiHydrologySolver {
                 tFpEnd - tFpStart,
                 tIslEnd - tIslStart
         );
+    }
+
+    /** For every river node, how far its water has come (blocks), by the longest way from a source. */
+    private static float[] longestDistanceFromSource(JitteredDelaunayMesh mesh, boolean[] isRiverNode, int[] topo, int[] downstream, int count) {
+        float[] distance = new float[mesh.nodeCount];
+        for (int i = 0; i < count; i++) {
+            int u = topo[i], d = downstream[u];
+            if (isRiverNode[u] && d >= 0) {
+                float dx = mesh.x[d] - mesh.x[u], dz = mesh.z[d] - mesh.z[u];
+                distance[d] = Math.max(distance[d], distance[u] + (float) Math.sqrt(dx * dx + dz * dz));
+            }
+        }
+        return distance;
+    }
+
+    /** Rivers are shallow: under two blocks at their heads, some four where they are widest. Only the pools under falls are deeper (Falls). */
+    private static float shallowDepth(float depthFactor, float unit, float maxBedDepth) {
+        return Math.clamp(1.4F * unit * depthFactor, 1.7F * unit, Math.max(2.0F * unit, maxBedDepth * 0.62F));
+    }
+
+    /** Rivers widen with the way they have run, not only with what joins them: 1 at the source, about 2.1 in the end. */
+    private static float downstreamGrowth(float distanceFromSource) {
+        return 1.0F + 1.15F * (1.0F - (float) Math.exp(-distanceFromSource / 2600.0F));
+    }
+
+    /**
+     * Plans one river from a spring that is not in the network (a glacier lake's outlet), along a given way down to a river or the
+     * sea. It is sized, smoothed and grounded like every other. {@code land} is the land's height along it (world units); {@code size} how many
+     * times a stream head's water it carries.
+     */
+    public static HydrologyGraph.RiverReach spring(Heightmap heightmap, RiverSettings settings, Levels levels, long seed,
+                                                   float[] xs, float[] zs, float[] land, float size) {
+        int len = xs.length;
+        float unit = levels.unit;
+        float maxBedRadius = Math.max(6.0F, settings.channels.bedWidth * 2.15F);
+        float maxBankWidth = Math.max(22.0F, settings.channels.bankWidth * 2.35F);
+        float maxBedDepth = Math.max(2.0F, settings.channels.bedDepth) * unit;
+        float baseHeadRadius = Math.clamp(settings.channels.bedWidth * 0.14F, 1.35F, 3.6F);
+        float distance = 0.0F;
+        float[] wy = new float[len], ty = new float[len], q = new float[len], bedR = new float[len], bedD = new float[len], bankW = new float[len];
+        for (int i = 0; i < len; i++) {
+            ty[i] = land[i];
+            // the water of a filled way down: it never rises
+            wy[i] = i == 0 ? land[0] : Math.min(wy[i - 1], land[i]);
+            float qRatio = Math.max(1.0F, size * (1.0F + 0.6F * i / Math.max(1, len - 1)));
+            q[i] = qRatio;
+            double logQ = Math.log(qRatio);
+            distance += i > 0 ? (float) Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]) : 0.0F;
+            float bed = Math.clamp(baseHeadRadius * (float) Math.exp(0.31 * logQ) * downstreamGrowth(distance), 1.35F, maxBedRadius);
+            bedR[i] = i > 0 ? Math.max(bed, bedR[i - 1]) : bed;
+            bedD[i] = shallowDepth((float) Math.exp(0.22 * logQ), unit, maxBedDepth);
+            float sizeT = Math.clamp((bedR[i] - 1.4F) / 12.6F, 0.0F, 1.0F);
+            bankW[i] = Math.clamp(bedR[i] * (1.35F + 1.30F * sizeT) + 1.6F + 3.4F * sizeT, 2.2F, maxBankWidth);
+        }
+        HydrologyGraph.RiverReach reach = buildSmoothedReach(-1, 2, false, true, 0L, xs, zs, wy, ty, q, bedR, bedD, bankW,
+                null, null, null, null, null, null, null, settings, levels, seed);
+        float minX = Float.MAX_VALUE, minZ = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
+        for (int i = 0; i < reach.xs.length; i++) {
+            minX = Math.min(minX, reach.xs[i]);
+            minZ = Math.min(minZ, reach.zs[i]);
+            maxX = Math.max(maxX, reach.xs[i]);
+            maxZ = Math.max(maxZ, reach.zs[i]);
+        }
+        HydrologyGraph.RiverReach[] made = HydrologyGrounding.groundNetwork(heightmap, new HydrologyGraph.RiverReach[] {reach},
+                new HydrologyGraph.LakeBasin[0], new HydrologyGrounding.BasinGridCache[0], new HydrologyGraph.DeltaFan[0],
+                new HydrologyGraph.FloodplainZone[0], (int) minX - 64, (int) minZ - 64, (int) maxX + 64, (int) maxZ + 64, false, 0L,
+                settings, levels, seed, new HydrologyGrounding.PassACache(), new HydrologyGrounding.PassDCache(0)).reaches();
+        return made.length == 1 ? made[0] : reach;
     }
 
     /**
@@ -1395,7 +1472,7 @@ public final class VoronoiHydrologySolver {
         }
 
         // 2. Width-scaled, valley-confined Kinoshita meandering along resampled arc-length
-        if (settings.channels.meanderStrength > 0.001F) {
+        if (mesh != null && settings.channels.meanderStrength > 0.001F) {
             MeanderedSpine m = applyLocalizedMeander(
                     id, meanderSeedHash, sxs, szs, swy, sty, sq, sBedR, sBedD, sBankW,
                     mesh, rawH, isOcean, isLakeCell, isForeignBuffer, isRiverNode, nodeWaterY,

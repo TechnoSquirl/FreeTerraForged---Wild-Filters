@@ -27,6 +27,7 @@ import etcodehome.freeterraforged.tags.FTFBlockTags;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.FTFRandomState;
 import etcodehome.freeterraforged.world.worldgen.IChunkCellsHolder;
+import etcodehome.freeterraforged.world.worldgen.biome.ThemeBiome;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.ContinentalHydrology;
@@ -117,6 +118,19 @@ public class ScreeFeature extends Feature<Config> {
                         if (chunkCells == null && cell.gradient == 0.0F) {
                             generatorContext.lookup.computeSteepness(cell, worldX, worldZ);
                         }
+                        if (ThemeGround.at(ThemeBiome.themes(generatorContext), cell, worldX, worldZ)) {
+                            continue;
+                        }
+                        // (here, not in erodeColumn: other mods' mixins hook into that by its exact parameters)
+                        if (generatorContext.preset.filters().extras.gullies && generatorContext.filteredChunkCache != null && cell.gradient + config.slopeModifier() > config.screeSteepness()) {
+                            float less = ChunkPasses.shortSlope(generatorContext, worldX, worldZ);
+                            if (less > 0.0F) {
+                                Cell flatter = new Cell();
+                                flatter.copyFrom(cell);
+                                flatter.gradient -= less;
+                                cell = flatter;
+                            }
+                        }
                         erodeColumn(config, levels, rand, clusterNoise, warpX, warpZ, generator, chunk, cell, pos, surfaceY);
                         // remove any foliage that may have generated above
                         pos.setY(surfaceY);
@@ -183,6 +197,7 @@ public class ScreeFeature extends Feature<Config> {
 
         BlockState top = chunk.getBlockState(pos);
         if(top.is(FTFBlockTags.ERODIBLE)) {
+
             BlockState material = getMaterial(config, levels, rand, clusterNoise, warpX, warpZ, generator, cell, pos, surfaceY, top, generator instanceof NoiseBasedChunkGenerator noiseChunkGenerator ? noiseChunkGenerator.generatorSettings().value().defaultBlock() : Blocks.STONE.defaultBlockState());
             if (material != top) {
                 // Treat TUFF as a decorative band (like Mossy Cobble) rather than running erodeRock on it

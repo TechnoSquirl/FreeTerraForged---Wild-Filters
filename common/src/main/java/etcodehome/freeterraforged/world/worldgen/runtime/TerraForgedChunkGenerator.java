@@ -1,11 +1,19 @@
 package etcodehome.freeterraforged.world.worldgen.runtime;
 
+import etcodehome.freeterraforged.FTFCommon;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
+import etcodehome.freeterraforged.world.worldgen.biome.ClimateQuerySemantics;
+import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeBanding;
+import etcodehome.freeterraforged.world.worldgen.cell.rivermap.RiverCache;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -16,6 +24,9 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
+import etcodehome.freeterraforged.world.worldgen.feature.GlacierBlocks;
+import etcodehome.freeterraforged.world.worldgen.feature.Icebergs;
+import etcodehome.freeterraforged.world.worldgen.feature.ThemeGround;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -32,6 +43,7 @@ import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -39,10 +51,14 @@ import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import etcodehome.freeterraforged.world.worldgen.FTFRandomState;
+import etcodehome.freeterraforged.world.worldgen.surface.rule.FastStrataSequenceRule;
+import org.jetbrains.annotations.Nullable;
 
 public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		implements AutoCloseable, PlanBackedBiomeDecoration {
@@ -52,8 +68,8 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 			BiomeSource.CODEC.optionalFieldOf("dimension_biome_source").forGetter(generator -> generator.dimensionBiomeSource)
 	).apply(instance, instance.stable(TerraForgedChunkGenerator::fromDimensionInputs)));
 
-	private static final net.minecraft.resources.ResourceKey<PlacedFeature> FREEZE_TOP_LAYER =
-			net.minecraft.resources.ResourceKey.create(
+	private static final ResourceKey<PlacedFeature> FREEZE_TOP_LAYER =
+			ResourceKey.create(
 					Registries.PLACED_FEATURE, ResourceLocation.withDefaultNamespace("freeze_top_layer")
 			);
 
@@ -73,13 +89,13 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 	private final ThreadLocal<WorldgenPlans.Structures> activeStructures = new ThreadLocal<>();
 	private static final ThreadLocal<Cell> SCRATCH_CELL = ThreadLocal.withInitial(Cell::new);
 
-	public TerraForgedChunkGenerator(BiomeSource biomeSource, net.minecraft.core.Holder<NoiseGeneratorSettings> settings) {
+	public TerraForgedChunkGenerator(BiomeSource biomeSource, Holder<NoiseGeneratorSettings> settings) {
 		this(biomeSource, settings, Optional.empty(), Optional.empty());
 	}
 
 	public TerraForgedChunkGenerator(
 			BiomeSource biomeSource,
-			net.minecraft.core.Holder<NoiseGeneratorSettings> settings,
+			Holder<NoiseGeneratorSettings> settings,
 			Optional<BiomeSourcePlanInput> planInput
 	) {
 		this(biomeSource, settings, planInput, Optional.empty());
@@ -87,7 +103,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 
 	public TerraForgedChunkGenerator(
 			BiomeSource biomeSource,
-			net.minecraft.core.Holder<NoiseGeneratorSettings> settings,
+			Holder<NoiseGeneratorSettings> settings,
 			Optional<BiomeSourcePlanInput> planInput,
 			Optional<BiomeCandidateRoot> candidateRoot
 	) {
@@ -108,7 +124,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 
 	private TerraForgedChunkGenerator(
 			BiomeSource biomeSource,
-			net.minecraft.core.Holder<NoiseGeneratorSettings> settings,
+			Holder<NoiseGeneratorSettings> settings,
 			Optional<BiomeSourcePlanInput> planInput,
 			Optional<BiomeCandidateRoot> candidateRoot,
 			Optional<BiomeSource> declaredSource,
@@ -130,7 +146,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		unifiedBiomeSource.bind(this);
 	}
 
-	public boolean isUnifiedBiomeSource(net.minecraft.world.level.biome.BiomeResolver resolver) {
+	public boolean isUnifiedBiomeSource(BiomeResolver resolver) {
 		return resolver == this.unifiedBiomeSource;
 	}
 
@@ -288,6 +304,10 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		this.providerCatalog = providers;
 		this.randomState = randomState;
 		this.runtime = prepared;
+		GeneratorContext made = randomState.generatorContext();
+		if (made != null && made.filters != null && made.filters.stackTiles() != null) {
+			made.filters.stackTiles().learner(() -> this.awaitClimate(made));
+		}
 		return compiled;
 	}
 
@@ -306,7 +326,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		return current == null ? null : current.current().biomeSelection();
 	}
 
-	Optional<etcodehome.freeterraforged.data.worldgen.preset.settings.Preset> activePreset() {
+	Optional<Preset> activePreset() {
 		FTFRandomState current = this.randomState;
 		return current == null ? Optional.empty() : Optional.ofNullable(current.preset());
 	}
@@ -368,14 +388,97 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 	}
 
 	@Override
-	public java.util.concurrent.CompletableFuture<ChunkAccess> createBiomes(
+	public CompletableFuture<ChunkAccess> createBiomes(
 			RandomState randomState,
 			Blender blender,
 			StructureManager structureManager,
 			ChunkAccess chunk
 	) {
 		this.requireBiomeSelection();
-		return super.createBiomes(randomState, blender, structureManager, chunk);
+		// the finished land the chunk's biomes are chosen on (CellSampler.finish reads built tiles only): its tile, and any
+		// within 16 blocks (ragged biome edges look that far)
+		try {
+			GeneratorContext context = this.getGeneratorContext(randomState);
+			if (context != null && context.filters != null && context.filters.stackTiles() != null) {
+				this.learnClimate(randomState.sampler());
+				context.filters.stackTiles().prepare(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ(), 16);
+			}
+		} catch (RuntimeException e) {
+			FTFCommon.LOGGER.warn("Could not prepare the finished land for the biomes of {}", chunk.getPos(), e);
+		}
+		GeneratorContext made = this.getGeneratorContext(randomState);
+		if (made == null || made.filters == null || made.filters.stackTiles() == null) {
+			return super.createBiomes(randomState, blender, structureManager, chunk);
+		}
+		int chunkX = chunk.getPos().x, chunkZ = chunk.getPos().z;
+		var tiles = made.filters.stackTiles();
+		tiles.making(chunkX, chunkZ, true);
+		CompletableFuture<ChunkAccess> biomes;
+		try {
+			biomes = super.createBiomes(randomState, blender, structureManager, chunk);
+		} catch (Throwable t) {
+			tiles.making(chunkX, chunkZ, false);
+			throw t;
+		}
+		return biomes.whenComplete((done, failure) -> tiles.making(chunkX, chunkZ, false));
+	}
+
+	private volatile boolean climateAsked;
+
+	/**
+	 * The Still Life bridge learns the world from its first biome, and until then the climate is unknown: real places,
+	 * glaciers and land add-ons cannot be laid, and rivers planned then are planned again. So one biome is asked for before
+	 * anything else is, far from everything and without any rivers (planning them takes seconds, in which all of the
+	 * spawn search and the first chunks would have begun without a climate).
+	 */
+	void learnClimate(Climate.Sampler sampler) {
+		if (this.climateAsked || RiverCache.WITHOUT_RIVERS.get()) {
+			return;
+		}
+		GeneratorContext context = this.generatorContext().orElse(null);
+		if (context == null || context.filters == null || context.filters.stackTiles() == null || this.plan().isEmpty()) {
+			return;
+		}
+		synchronized (this.climateLock) {
+			if (this.climateAsked) {
+				return;
+			}
+			if (context.filters.stackTiles().climateUnknown()) {
+				long t = System.nanoTime();
+				this.climateAsking = true;
+				RiverCache.WITHOUT_RIVERS.set(true);
+				try {
+					this.getBiomeSource().getNoiseBiome(250007, 40, 250007, sampler);
+				} catch (RuntimeException e) {
+					FTFCommon.LOGGER.warn("Could not ask for a first biome", e);
+				} finally {
+					RiverCache.WITHOUT_RIVERS.remove();
+					this.climateAsking = false;
+				}
+				FTFCommon.LOGGER.info("Asked for a first biome: the climate is {} after {} ms",
+						context.filters.stackTiles().climateUnknown() ? "still unknown" : "known", (System.nanoTime() - t) / 1000000L);
+			}
+			this.climateAsked = true;
+		}
+	}
+
+	private final Object climateLock = new Object();
+	private volatile boolean climateAsking;
+
+	/** For the planning of rivers: asks for the climate, or waits while another does; never for long, it may be that one that is waited for. */
+	private void awaitClimate(GeneratorContext context) {
+		if (!this.climateAsking && !this.climateAsked && (Object) this.randomState instanceof net.minecraft.world.level.levelgen.RandomState state) {
+			this.learnClimate(state.sampler());
+		}
+		long until = System.nanoTime() + 20000000000L;
+		while (this.climateAsking && context.filters.stackTiles().climateUnknown() && System.nanoTime() < until) {
+			try {
+				Thread.sleep(15L);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+		}
 	}
 
 	public Optional<GeneratorContext> generatorContext() {
@@ -418,6 +521,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 	}
 
 	public Holder<Biome> resolveBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
+		this.learnClimate(sampler);
 		boolean perfActive = WorldgenPerfTracker.isActive();
 		long t0 = perfActive ? System.nanoTime() : 0L;
 		try {
@@ -425,7 +529,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 					this.runtime, "Generator root has no active worldgen epoch"
 			);
 			WorldgenRuntimeBinding.State state = binding.current();
-			return state.biomeSelection().resolve(quartX, quartY, quartZ, sampler);
+			return state.biomeSelection().resolve(quartX, quartY, quartZ, sampler, true);
 		} finally {
 			if (perfActive) {
 				WorldgenPerfTracker.ThreadStats ts = WorldgenPerfTracker.threadStats();
@@ -451,7 +555,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 			);
 			WorldgenRuntimeBinding.State state = binding.current();
 			return state.biomeSelection().resolveInCell(
-					quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ
+					quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ, true
 			);
 		} finally {
 			if (perfActive) {
@@ -476,7 +580,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 	}
 
 	@Override
-	public java.util.concurrent.CompletableFuture<ChunkAccess> fillFromNoise(
+	public CompletableFuture<ChunkAccess> fillFromNoise(
 			Blender blender,
 			RandomState randomState,
 			StructureManager structureManager,
@@ -496,7 +600,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 				chunk.getHeightAccessorForGeneration()
 		);
 		if (extent.empty()) {
-			return java.util.concurrent.CompletableFuture.completedFuture(chunk);
+			return CompletableFuture.completedFuture(chunk);
 		}
 		return super.fillFromNoise(blender, randomState, structureManager, chunk);
 	}
@@ -516,6 +620,21 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 			super.buildSurface(region, structureManager, randomState, chunk);
 			long tRules1 = perfActive ? System.nanoTime() : 0L;
 			stage.surfaceColumns().apply(region, this, chunk, stage.possibleBiomes());
+			try {
+				Icebergs.surface(chunk, this.getGeneratorContext(randomState));
+			} catch (RuntimeException e) {
+				FTFCommon.LOGGER.warn("Could not lay the icebergs in {}", chunk.getPos(), e);
+			}
+			try {
+				ThemeGround.surface(chunk, this.getGeneratorContext(randomState));
+			} catch (RuntimeException e) {
+				FTFCommon.LOGGER.warn("Could not lay the ground of a theme in {}", chunk.getPos(), e);
+			}
+			try {
+				GlacierBlocks.surface(chunk, this.getGeneratorContext(randomState));
+			} catch (RuntimeException e) {
+				FTFCommon.LOGGER.warn("Could not lay the glacier's ice in {}", chunk.getPos(), e);
+			}
 			long tCols1 = perfActive ? System.nanoTime() : 0L;
 			if (perfActive) {
 				WorldgenPerfTracker.ThreadStats ts = WorldgenPerfTracker.stats();
@@ -561,7 +680,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 				context,
 				chunk,
 				noiseChunk,
-				etcodehome.freeterraforged.world.worldgen.surface.rule.FastStrataSequenceRule.optimize(surfaceRule)
+				FastStrataSequenceRule.optimize(surfaceRule)
 		);
 	}
 
@@ -655,8 +774,16 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		});
 		WorldgenPlans.Structures previous = this.activeStructures.get();
 		this.activeStructures.set(plan);
-		try {
+		GeneratorContext land = structureState.randomState() instanceof RandomState state ? getGeneratorContext(state) : null;
+		if (land != null && land.filters != null && land.filters.stackTiles() != null) {
+			this.learnClimate(structureState.randomState().sampler());
+		}
+		try (CellSampler.LookupScope scope = land == null || land.filters == null || land.filters.stackTiles() == null
+				? null : CellSampler.pushLookupOverride(land.lookup, land.filters.stackTiles().forStructures(land.lookup))) {
 			super.createStructures(registries, structureState, structureManager, chunk, templates);
+			if (scope != null) {
+				offTheIce(chunk, land.filters.stackTiles().forStructures(land.lookup));
+			}
 		} finally {
 			if (previous == null) {
 				this.activeStructures.remove();
@@ -671,6 +798,34 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 				);
 			}
 		}
+	}
+
+	/**
+	 * Nothing is built on a glacier: its ice is laid once more when all else is done, and an outpost that stood there was
+	 * half gone, the rest of it hanging over a crevasse. What lies far below the ice stays.
+	 */
+	private static void offTheIce(ChunkAccess chunk, CellSampler.LookupOverride land) {
+		for (Map.Entry<Structure, StructureStart> entry : List.copyOf(chunk.getAllStarts().entrySet())) {
+			GenerationStep.Decoration step = entry.getKey().step();
+			if (!entry.getValue().isValid() || step == GenerationStep.Decoration.UNDERGROUND_STRUCTURES
+					|| step == GenerationStep.Decoration.UNDERGROUND_DECORATION || step == GenerationStep.Decoration.STRONGHOLDS) {
+				continue;
+			}
+			if (entry.getValue().getPieces().stream().anyMatch(piece -> onIce(piece.getBoundingBox(), land))) {
+				chunk.setStartForStructure(entry.getKey(), StructureStart.INVALID_START);
+			}
+		}
+	}
+
+	private static boolean onIce(BoundingBox box, CellSampler.LookupOverride land) {
+		for (int i = 0; i < 9; i++) {
+			int x = box.minX() - 4 + (box.getXSpan() + 8) * (i % 3) / 2, z = box.minZ() - 4 + (box.getZSpan() + 8) * (i / 3) / 2;
+			Cell cell = land.lookup(x, z, false);
+			if (cell != null && cell.ice != 0.0F && box.maxY() > cell.ice - 12.0F) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -751,8 +906,8 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		}
 	}
 
-	@org.jetbrains.annotations.Nullable
-	private static etcodehome.freeterraforged.world.worldgen.biome.ClimateQuerySemantics createFallbackSemantics(
+	@Nullable
+	private static ClimateQuerySemantics createFallbackSemantics(
 			WorldgenPlan plan,
 			FTFRandomState randomState
 	) {
@@ -761,7 +916,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		if (preset == null || context == null) {
 			return null;
 		}
-		return new etcodehome.freeterraforged.world.worldgen.biome.ClimateQuerySemantics(
+		return new ClimateQuerySemantics(
 				plan.samplerDecoration().queryPolicy(),
 				preset,
 				plan.owner().seed(),
@@ -780,8 +935,8 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 
 	private static void logOrePlan(WorldgenPlan plan) {
 		var ores = plan.placedFeatures().ores();
-		etcodehome.freeterraforged.FTFCommon.LOGGER.info("Dynamic ore contract inventory: {}", ores.summary());
-		ores.failures().forEach(failure -> etcodehome.freeterraforged.FTFCommon.LOGGER.warn(
+		FTFCommon.LOGGER.info("Dynamic ore contract inventory: {}", ores.summary());
+		ores.failures().forEach(failure -> FTFCommon.LOGGER.warn(
 				"Dynamic ore contract inspection failure: {}", failure
 		));
 	}
@@ -796,7 +951,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		this.preServerFailures.set(Map.of());
 		this.activeBiomeDecoration.remove();
 		this.activeStructures.remove();
-		etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeBanding.clearThreadCaches();
+		UndergroundBiomeBanding.clearThreadCaches();
 		Throwable failure = null;
 		try {
 			if (closingRandomState != null) {
@@ -827,12 +982,12 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		}
 	}
 
-	private static Map<net.minecraft.resources.ResourceKey<Biome>, BiomeGenerationSettings>
+	private static Map<ResourceKey<Biome>, BiomeGenerationSettings>
 	composeGenerationSettings(WorldgenPlan plan) {
-		Map<net.minecraft.resources.ResourceKey<Biome>, BiomeGenerationSettings> settings =
-				new java.util.LinkedHashMap<>(plan.placedFeatures().generationSettings());
-		TreeSet<net.minecraft.resources.ResourceKey<Biome>> biomes = new TreeSet<>(
-				java.util.Comparator.comparing(key -> key.location().toString())
+		Map<ResourceKey<Biome>, BiomeGenerationSettings> settings =
+				new LinkedHashMap<>(plan.placedFeatures().generationSettings());
+		TreeSet<ResourceKey<Biome>> biomes = new TreeSet<>(
+				Comparator.comparing(key -> key.location().toString())
 		);
 		for (Holder<Biome> biome : WorldgenBiomeSelection.possibleBiomes(plan)) {
 			biomes.add(biome.unwrapKey().orElseThrow(
@@ -840,7 +995,7 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 			));
 		}
 		Holder<PlacedFeature> freezeTopLayer = findFeature(plan, biomes);
-		for (net.minecraft.resources.ResourceKey<Biome> biome : biomes) {
+		for (ResourceKey<Biome> biome : biomes) {
 			BiomeGenerationSettings.PlainBuilder builder = new BiomeGenerationSettings.PlainBuilder();
 			for (GenerationStep.Carving step : GenerationStep.Carving.values()) {
 				plan.carvers().forBiome(biome, step).forEach(carver -> builder.addCarver(step, carver));
@@ -867,9 +1022,9 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 
 	private static Holder<PlacedFeature> findFeature(
 			WorldgenPlan plan,
-			Set<net.minecraft.resources.ResourceKey<Biome>> biomes
+			Set<ResourceKey<Biome>> biomes
 	) {
-		for (net.minecraft.resources.ResourceKey<Biome> biome : biomes) {
+		for (ResourceKey<Biome> biome : biomes) {
 			for (int step : plan.placedFeatures().byBiome().getOrDefault(biome, Map.of()).keySet()) {
 				for (Holder<PlacedFeature> feature : plan.placedFeatures().forBiome(biome, step)) {
 					if (feature.is(FREEZE_TOP_LAYER)) {

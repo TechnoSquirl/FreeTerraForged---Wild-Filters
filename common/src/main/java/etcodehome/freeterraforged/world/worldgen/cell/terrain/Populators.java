@@ -207,8 +207,22 @@ public class Populators {
 		return TerrainPopulator.make(TerrainType.HILLS, ground, Noises.mul(height, 0.4F), climateErosion, DEFAULT_WEIRDNESS, settings);
 	}
 
+
+	/** Stepped where the fade field is high, the plain slope where it is low, part-way between. */
+	private static Noise stepFade(Noise stepped, Noise smooth, Noise fade) {
+		return fade == null ? stepped : Noises.blend(fade, smooth, stepped, 0.45F, 0.5F);
+	}
+
 	public static TerrainPopulator makeBadlands(Seed seed, Noise ground, TerrainSettings.Terrain settings) {
-		Noise mask = Noises.perlin(seed.next(), 270, 3);
+		return makeBadlands(seed, ground, settings, false);
+	}
+
+	public static TerrainPopulator makeBadlands(Seed seed, Noise ground, TerrainSettings.Terrain settings, boolean fadingSteps) {
+		int maskSeed = seed.next();
+		Noise mask = Noises.perlin(maskSeed, 270, 3);
+		// where the mesa steps are steps: a slow field that lets each step line fade into a plain slope and come back,
+		// so a step does not run unbroken for kilometres (seeded off the mask, so no other terrain's seeds move)
+		Noise fade = fadingSteps ? Noises.perlin(maskSeed + 7919, 380, 2) : null;
 		mask = Noises.clamp(mask, 0.35F, 0.65F);
 		mask = Noises.map(mask, 0.0F, 1.0F);
 
@@ -223,11 +237,11 @@ public class Populators {
 		Noise mod1 = Noises.warpPerlin(hills, seed.next(), 100, 1, 50.0F);
 		mod1 = Noises.mul(mod1, modulation);
 
-		Noise lowFreq = Noises.steps(hills, 4, 0.6F, 0.7F);
+		Noise lowFreq = stepFade(Noises.steps(hills, 4, 0.6F, 0.7F), hills, fade);
 		lowFreq = Noises.mul(lowFreq, alpha);
 		lowFreq = Noises.add(lowFreq, mod1);
 
-		Noise highFreq = Noises.steps(hills, 10, 0.6F, 0.7F);
+		Noise highFreq = stepFade(Noises.steps(hills, 10, 0.6F, 0.7F), hills, fade);
 		highFreq = Noises.mul(highFreq, alpha);
 		highFreq = Noises.add(highFreq, mod1);
 
@@ -239,7 +253,7 @@ public class Populators {
 
 		Noise mod2 = Noises.mul(hills, scaler);
 
-		Noise shape = Noises.steps(hills, 4, 0.65F, 0.75F, Interpolation.CURVE3);
+		Noise shape = stepFade(Noises.steps(hills, 4, 0.65F, 0.75F, Interpolation.CURVE3), hills, fade);
 		shape = Noises.mul(shape, alpha);
 		shape = Noises.add(shape, mod2);
 		shape = Noises.mul(shape, alpha);
@@ -253,6 +267,10 @@ public class Populators {
 
 	// TODO only use erosion + ridge combos that respect continentalness
 	public static TerrainPopulator makeTorridonian(Seed seed, Noise ground, TerrainSettings.Terrain settings) {
+		return makeTorridonian(seed, ground, settings, false);
+	}
+
+	public static TerrainPopulator makeTorridonian(Seed seed, Noise ground, TerrainSettings.Terrain settings, boolean fadingSteps) {
 		Noise plains = Noises.perlin(seed.next(), 100, 3);
 		plains = Noises.warpPerlin(plains, seed.next(), 300, 1, 150.0F);
 		plains = Noises.warpPerlin(plains, seed.next(), 20, 1, 40.0F);
@@ -268,9 +286,19 @@ public class Populators {
 		Noise modulation = Noises.perlin(seed.next(), 120, 1);
 		modulation = Noises.mul(modulation, 0.25F);
 
-		Noise mask = Noises.perlin(seed.next(), 200, 1);
+		int terraceMaskSeed = seed.next();
+		Noise mask = Noises.perlin(terraceMaskSeed, 200, 1);
 		mask = Noises.mul(mask, 0.5F);
 		mask = Noises.add(mask, 0.5F);
+		// the mask never fell below half and, stretched with the terrain, stays near constant for kilometres, so each
+		// terrace edge followed one height line unbroken; a finer field lets the terraces fade out fully over about a
+		// third of the land and come back (seeded off the mask, so no other terrain's seeds move)
+		if (fadingSteps) {
+			Noise terraceFade = Noises.perlin(terraceMaskSeed + 7919, 45, 2);
+			terraceFade = Noises.clamp(terraceFade, 0.38F, 0.62F);
+			terraceFade = Noises.map(terraceFade, 0.0F, 1.0F);
+			mask = Noises.mul(mask, terraceFade);
+		}
 
 		Noise slope = Noises.constant(0.5F);
 

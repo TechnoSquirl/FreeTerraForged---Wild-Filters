@@ -2,6 +2,11 @@ package etcodehome.freeterraforged.client.gui.screen.presetconfig;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Function;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.components.Button;
 
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Renderable;
@@ -33,9 +38,91 @@ public class PresetConfigScreen extends LinkedPageScreen {
 	private boolean seedInitialized;
 	private boolean resourcesClosed;
 
+	/** The settings pages, listed down the left side of every page that edits a preset, to go straight to any of them. */
+	private record Tab(String key, String label, Class<?> type, Function<PresetConfigScreen, Page> page) {
+	}
+
+	private static final List<Tab> TABS = List.of(
+		new Tab("freeterraforged.gui.selectPreset.title", "Presets", PresetListPage.class, PresetListPage::new),
+		new Tab("freeterraforged.gui.worldSettings.title", null, WorldSettingsPage.class, WorldSettingsPage::new),
+		new Tab("freeterraforged.gui.surfaceSettings.title", null, SurfaceSettingsPage.class, SurfaceSettingsPage::new),
+		new Tab("freeterraforged.gui.undergroundSettings.title", null, UndergroundSettingsPage.class, UndergroundSettingsPage::new),
+		new Tab("freeterraforged.gui.climateSettings.title", null, ClimateSettingsPage.class, ClimateSettingsPage::new),
+		new Tab("freeterraforged.gui.terrainSettings.title", null, TerrainSettingsPage.class, TerrainSettingsPage::new),
+		new Tab("freeterraforged.gui.riverSettings.title", null, RiverSettingsPage.class, RiverSettingsPage::new),
+		new Tab("freeterraforged.gui.islandSettings.title", null, IslandSettingsPage.class, IslandSettingsPage::new),
+		new Tab("freeterraforged.gui.terrainFilters.title", "Additional Filters", TerrainFilterPage.class, TerrainFilterPage::new),
+		new Tab("freeterraforged.gui.miscellaneousSettings.title", null, MiscellaneousPage.class, MiscellaneousPage::new)
+	);
+	private static final int MENU_LEFT = 10;
+	private static final int MENU_TOP = 30;
+
+	private static Component tabLabel(Tab tab) {
+		if (tab.label() != null) {
+			return Component.literal(tab.label());
+		}
+		String text = Component.translatable(tab.key()).getString();
+		return Component.literal(text.endsWith(" Settings") ? text.substring(0, text.length() - " Settings".length()) : text);
+	}
+
+	/** Whether the page shown edits a preset (and so has the page menu beside it). */
+	private boolean showsMenu() {
+		return this.currentPage instanceof PresetEditorPage || this.currentPage instanceof TerrainFilterPage;
+	}
+
+	private int menuWidth() {
+		if (!this.showsMenu()) {
+			return 0;
+		}
+		int widest = 0;
+		for (Tab tab : TABS) {
+			widest = Math.max(widest, this.font.width(tabLabel(tab)) + this.font.width("> "));
+		}
+		return Math.min(Math.max(widest + 16, 70), Math.max(70, this.width / 6));
+	}
+
+	/** Where a page's own content may start, right of the page menu (the screen's left margin when there is none). */
+	int contentLeft() {
+		int width = this.menuWidth();
+		return width > 0 ? MENU_LEFT + width + 8 : MENU_LEFT;
+	}
+
+	@Override
+	public void init() {
+		super.init();
+		if (!this.showsMenu()) {
+			return;
+		}
+		int width = this.menuWidth();
+		int height = Math.max(12, Math.min(20, (this.height - MENU_TOP - 35) / TABS.size() - 2));
+		int y = MENU_TOP;
+		for (Tab tab : TABS) {
+			if (this.world != null && tab.type() == PresetListPage.class) {
+				continue;
+			}
+			boolean current = tab.type() == this.currentPage.getClass();
+			Component label = tabLabel(tab);
+			Button button = Button.builder(current ? Component.literal("> ").append(label).withStyle(ChatFormatting.YELLOW) : label,
+					b -> this.setPage(tab.page().apply(this)))
+				.bounds(MENU_LEFT, y, width, height)
+				.build();
+			button.active = !current;
+			this.addRenderableWidget(button);
+			y += height + 2;
+		}
+	}
+
 	public PresetConfigScreen(CreateWorldScreen parent) {
 		this.parent = parent;
 		this.currentPage = new PresetListPage(this);
+	}
+
+	/** World Lab: set when the screen edits a running world's preset (see WorldLab) instead of a new world's. */
+	private WorldLab.Session world;
+
+	PresetConfigScreen(WorldLab.Session world) {
+		this.world = world;
+		this.currentPage = new TerrainFilterPage(this);
 	}
 
 	@Override
@@ -43,6 +130,9 @@ public class PresetConfigScreen extends LinkedPageScreen {
 		try {
 			this.releaseResources();
 		} finally {
+			if (this.world != null) {
+				WorldLab.restore(this.world);
+			}
 			this.minecraft.setScreen(this.parent);
 		}
 	}
@@ -101,6 +191,9 @@ public class PresetConfigScreen extends LinkedPageScreen {
 	}
 
 	public String getSeed() {
+		if(!this.seedInitialized && this.world != null) {
+			return String.valueOf(this.world.context().options().seed());
+		}
 		if(!this.seedInitialized) {
 			String parentSeed = this.parent.getUiState().getSeed();
 			this.seed = parentSeed == null || parentSeed.trim().isEmpty() ? String.valueOf(this.parent.getUiState().getSettings().options().seed()) : parentSeed;
@@ -110,7 +203,7 @@ public class PresetConfigScreen extends LinkedPageScreen {
 	}
 
 	public WorldCreationContext getSettings() {
-		WorldCreationContext settings = this.parent.getUiState().getSettings();
+		WorldCreationContext settings = this.world != null ? this.world.context() : this.parent.getUiState().getSettings();
 		if(this.seedInitialized && this.seed != null && !this.seed.trim().isEmpty()) {
 			settings = settings.withOptions((options) -> options.withSeed(WorldOptions.parseSeed(this.seed)));
 		}
@@ -131,6 +224,11 @@ public class PresetConfigScreen extends LinkedPageScreen {
 	}
 
 	public SaveResult applyPreset(PresetEntry preset) throws IOException {
+		if (this.world != null) {
+			// World Lab: ask before the world is touched (WorldLab.confirm)
+			this.minecraft.setScreen(WorldLab.confirm(this.world, preset.getPreset().copy()));
+			return SaveResult.SCREEN_TRANSITION;
+		}
 		PresetManager.PM.ingestFromPreset(preset);
 		Pair<Path, PackRepository> path = this.parent.getDataPackSelectionSettings(this.parent.getUiState().getSettings().dataConfiguration());
 		if(path == null) {

@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import etcodehome.freeterraforged.FTFCommon;
+import etcodehome.freeterraforged.server.command.InfoCommand;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.TerrainMapGenerator;
 import etcodehome.freeterraforged.server.command.LocateTerrainCommand;
 import etcodehome.freeterraforged.server.command.PresetCommand;
@@ -171,6 +172,8 @@ public class FTFCommands {
                 .then(LocateTerrainCommand.build())
 				.then(PresetCommand.build())
 				.then(PreviewCommand.build())
+				.then(InfoCommand.build())
+				.then(InfoCommand.glacier())
         );
     }
 

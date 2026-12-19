@@ -24,7 +24,32 @@ public class RawChunkCache {
         this.context = context;
     }
 
+    /** Whether chunks were made before the climate was known, with rivers planned without it: they go as soon as it is. */
+    private volatile boolean early;
+    private volatile boolean knew;
+
+    private boolean climateUnknown() {
+        if (this.knew) {
+            return false;
+        }
+        boolean unknown = this.context.filters != null && this.context.filters.stackTiles() != null && this.context.filters.stackTiles().climateUnknown();
+        // (filters are there only once the context is whole)
+        this.knew = !unknown && this.context.filters != null;
+        return unknown;
+    }
+
     public Cell[] getRawChunk(int chunkX, int chunkZ) {
+        boolean unknown = this.climateUnknown();
+        if (unknown) {
+            this.early = true;
+        } else if (this.early) {
+            synchronized (this) {
+                if (this.early) {
+                    this.clear();
+                    this.early = false;
+                }
+            }
+        }
         long key = PosUtil.pack(chunkX, chunkZ);
         long gen = this.generation.id();
         WorldgenThreadCaches.ChunkMru mru = WorldgenThreadCaches.current().rawChunkMru;
@@ -55,11 +80,15 @@ public class RawChunkCache {
             for (int lx = 0; lx < 16; lx++) {
                 int worldX = minX + lx;
                 Cell cell = new Cell();
-                heightmap.apply(cell, worldX, worldZ, true);
+                heightmap.applyRaw(cell, worldX, worldZ, true);
                 cells[row + lx] = cell;
             }
         }
 
+        if (unknown && !this.climateUnknown()) {
+            // (begun without the climate, done with it: neither one nor the other)
+            return this.getRawChunk(chunkX, chunkZ);
+        }
         Cell[] raced = this.cache.putIfAbsent(key, cells);
         if (raced != null) {
             mru.set(gen, key, raced);

@@ -2,6 +2,7 @@ package etcodehome.freeterraforged.world.worldgen.cell.rivermap.voronoi;
 
 import etcodehome.freeterraforged.data.worldgen.preset.settings.RiverSettings;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
+import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Heightmap;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.RiverCarverSettings;
 import etcodehome.freeterraforged.world.worldgen.cell.terrain.TerrainType;
@@ -32,7 +33,12 @@ public final class VoronoiRiverCarver {
     private final Noise detailNoise;
     private final Noise macroValleyNoise;
 
+    private final RiverSettings settings;
+    private final long seed;
+
     public VoronoiRiverCarver(HydrologyGraph graph, Levels levels, RiverSettings settings, long seed) {
+        this.settings = settings;
+        this.seed = seed;
         this.graph = graph;
         this.levels = levels;
         this.waterLevel = levels.water;
@@ -52,7 +58,31 @@ public final class VoronoiRiverCarver {
         return graph;
     }
 
+    /** Rivers and lakes that are not to be carved because something else lies there (a glacier). */
+    public interface Covered {
+        /** The index of the point down to which the river is covered; 0: none of it is. */
+        int upTo(HydrologyGraph.RiverReach reach);
+
+        boolean lake(HydrologyGraph.LakeBasin lake);
+    }
+
+    /** Plans a river from a spring that is not in the network; see {@link VoronoiHydrologySolver#spring}. */
+    public HydrologyGraph.RiverReach spring(Heightmap heightmap, float[] xs, float[] zs, float[] land, float size) {
+        return VoronoiHydrologySolver.spring(heightmap, settings, levels, seed, xs, zs, land, size);
+    }
+
+    /** Carves one reach that is not in the network, from point {@code from} to {@code to}, as any other is carved. */
+    public void apply(Cell cell, HydrologyGraph.RiverReach reach, int from, int to, float x, float z) {
+        float warpX = x + (microWarpX.compute(x, z, 0) - 0.5F) * reach.warpSpan;
+        float warpZ = z + (microWarpZ.compute(x, z, 0) - 0.5F) * reach.warpSpan;
+        carveReach(cell, cell.height, reach, from, to, reach.maxInfluenceRadius * reach.maxInfluenceRadius, x, z, warpX, warpZ, -1.0F, 0.0F);
+    }
+
     public void apply(Cell cell, float x, float z) {
+        this.apply(cell, x, z, null);
+    }
+
+    public void apply(Cell cell, float x, float z, Covered covered) {
         boolean perf = HydrologyPerfMetrics.isActive();
         HydrologyPerfMetrics.ThreadMetrics hm = perf ? HydrologyPerfMetrics.current() : null;
         long t0 = perf ? System.nanoTime() : 0L;
@@ -131,7 +161,9 @@ public final class VoronoiRiverCarver {
                 int lakeIdx = lakePacked[p];
                 int cellCount = lakePacked[p + 1];
                 int cellStart = p + 2;
-                carveLake(cell, graph.lakes[lakeIdx], lakePacked, cellStart, cellStart + cellCount, x, z, lwx, lwz, warpUnitX, warpUnitZ);
+                if (covered == null || !covered.lake(graph.lakes[lakeIdx])) {
+                    carveLake(cell, graph.lakes[lakeIdx], lakePacked, cellStart, cellStart + cellCount, x, z, lwx, lwz, warpUnitX, warpUnitZ);
+                }
                 lakeEvalCount++;
                 p = cellStart + cellCount;
             }
@@ -152,7 +184,7 @@ public final class VoronoiRiverCarver {
                     int lakeIdx = lakePacked[p];
                     int cellCount = lakePacked[p + 1];
                     HydrologyGraph.LakeBasin lake = graph.lakes[lakeIdx];
-                    if (lake.rimGuard != null && lake.waterY > waterLevel + levels.unit * 2.0F
+                    if (lake.rimGuard != null && (covered == null || !covered.lake(lake)) && lake.waterY > waterLevel + levels.unit * 2.0F
                             && x >= lake.minX && x <= lake.maxX && z >= lake.minZ && z <= lake.maxZ) {
                         float rw = lake.sampleRimGuard(x, z);
                         if (rw > 0.001F && lake.waterY > rimLakeY) {
@@ -177,6 +209,16 @@ public final class VoronoiRiverCarver {
                 HydrologyGraph.RiverReach reach = graph.reaches[reachSlices[p]];
                 int segStart = reachSlices[p + 1];
                 int segEnd = reachSlices[p + 2];
+                if (covered != null) {
+                    int upTo = covered.upTo(reach);
+                    if (upTo >= reach.xs.length - 1) {
+                        continue;
+                    }
+                    if (upTo > 0 && segStart <= upTo) {
+                        segStart = upTo + 1;
+                        segEnd = Math.max(segEnd, segStart);
+                    }
+                }
                 float warpSpan = reach.warpSpan;
                 float rwx = x + warpUnitX * warpSpan;
                 float rwz = z + warpUnitZ * warpSpan;
@@ -198,7 +240,7 @@ public final class VoronoiRiverCarver {
                 int lakeIdx = lakePacked[p];
                 int cellCount = lakePacked[p + 1];
                 HydrologyGraph.LakeBasin lake = graph.lakes[lakeIdx];
-                if (lake.islands.length > 0 && x >= lake.minX && x <= lake.maxX && z >= lake.minZ && z <= lake.maxZ) {
+                if (lake.islands.length > 0 && (covered == null || !covered.lake(lake)) && x >= lake.minX && x <= lake.maxX && z >= lake.minZ && z <= lake.maxZ) {
                     if (Float.isNaN(det)) {
                         det = detailNoise.compute(x, z, 0) - 0.5F;
                     }
@@ -787,6 +829,12 @@ public final class VoronoiRiverCarver {
         float det = detailNoise.compute(rawX, rawZ, 0) - 0.5F;
         float widthMult = 1.0F + det * 0.28F;
         float zone1Radius = Math.max(0.85F, bedRadius * widthMult);
+        // Beside a waterfall the valley's side keeps its even slope: it does not step down with the water
+        float[] sideY = reach.valleyY != null ? reach.valleyY : reach.waterY;
+        if (reach.valleyY != null && dist > zone1Radius) {
+            float up = NoiseUtil.clamp((dist - zone1Radius + 1.5F) / 7.0F, 0.0F, 1.0F);
+            targetWaterY = lerp(targetWaterY, Math.max(waterLevel, lerp(sideY[ri0], sideY[ri1], bestRawT)), up * up * (3.0F - 2.0F * up));
+        }
         float minBankShoulder = lerp(1.8F, 3.8F, streamScale);
         float zone2Radius = zone1Radius + Math.max(minBankShoulder, baseBankW * lerp(0.22F, 0.34F, streamScale));
 
@@ -848,7 +896,7 @@ public final class VoronoiRiverCarver {
                     float delta = Math.max(0.0F, sDist - dist) * invScale;
                     if (delta > 12.0F) continue;
                     float w = (float) Math.exp(-delta);
-                    float sWy = Math.max(waterLevel, lerp(reach.waterY[i - 1], reach.waterY[i], stSeg));
+                    float sWy = Math.max(waterLevel, lerp(sideY[i - 1], sideY[i], stSeg));
                     float sBed = lerp(reach.bedRadius[i - 1], reach.bedRadius[i], stSeg);
                     float sBank = lerp(reach.bankWidth[i - 1], reach.bankWidth[i], stSeg);
                     float sInf = hasVInf ? lerp(reach.vertexInfluence[i - 1], reach.vertexInfluence[i], stSeg) : reach.maxInfluenceRadius;
@@ -959,6 +1007,10 @@ public final class VoronoiRiverCarver {
             }
         }
 
+        if (reach.valleyY != null && dist >= zone1Radius && carvedHeight < cell.height) {
+            carvedHeight = Math.max(carvedHeight, Math.min(cell.height, shoulder(reach, segStart, segEnd, wx, wz, widthMult, targetWaterY)));
+        }
+
         // At the very seaward mouth tip of a delta distributary where surrounding seabed is already
         // open shallow ocean, keep carving the submerged mouth-bar trough while transitioning terrain
         // naturally into ocean so channels open cleanly instead of terminating as blunt stubs.
@@ -1000,6 +1052,28 @@ public final class VoronoiRiverCarver {
             cell.riverZone = RiverCarverSettings.RiverZone.Riverbed;
             bakeFlowVector(cell, xs[i1] - xs[i0], zs[i1] - zs[i0], bestProjX - wx, bestProjZ - wz, dist, zone1Radius);
         }
+    }
+
+    /**
+     * How high the ground beside a waterfall has to stay to hold the water above the fall, or 0 where that water is not near. The
+     * ground at the lip lies nearest to the pool below, and carved for the pool alone it would leave the river open at that corner.
+     */
+    private float shoulder(HydrologyGraph.RiverReach reach, int from, int to, float x, float z, float widthMult, float poolY) {
+        float height = 0.0F;
+        for (int i = from; i <= to; i++) {
+            float above = Math.max(reach.waterY[i - 1], reach.waterY[i]);
+            if (above < poolY + levels.unit) {
+                continue;
+            }
+            float dx = reach.segDx[i], dz = reach.segDz[i], ax = reach.xs[i - 1], az = reach.zs[i - 1];
+            float t = reach.segInvLenSq[i] == 0.0F ? 0.0F : NoiseUtil.clamp(((x - ax) * dx + (z - az) * dz) * reach.segInvLenSq[i], 0.0F, 1.0F);
+            float water = lerp(reach.waterY[i - 1], reach.waterY[i], t);
+            float bed = Math.max(0.85F, lerp(reach.bedRadius[i - 1], reach.bedRadius[i], t) * widthMult);
+            float away = (float) Math.hypot(x - ax - t * dx, z - az - t * dz) - bed;
+            // level with the water for three blocks, then down at two blocks for each along
+            height = Math.max(height, water + levels.unit * (0.5F - 2.0F * Math.max(0.0F, away - 3.0F)));
+        }
+        return height;
     }
 
     private void carveLake(

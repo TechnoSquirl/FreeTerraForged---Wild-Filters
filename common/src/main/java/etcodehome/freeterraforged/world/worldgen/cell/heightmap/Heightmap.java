@@ -1,8 +1,12 @@
 package etcodehome.freeterraforged.world.worldgen.cell.heightmap;
 
+import etcodehome.freeterraforged.data.worldgen.preset.settings.FilterSettings;
 import org.jetbrains.annotations.Nullable;
 
 import etcodehome.freeterraforged.data.worldgen.preset.settings.WorldSettings.ControlPoints;
+import etcodehome.freeterraforged.world.worldgen.cell.terrain.Terrain;
+import etcodehome.freeterraforged.world.worldgen.cell.terrain.region.ZoneLand;
+import etcodehome.freeterraforged.world.worldgen.cell.terrain.region.ZoneMap;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
 import etcodehome.freeterraforged.data.worldgen.preset.PresetNoiseData;
 import etcodehome.freeterraforged.data.worldgen.preset.PresetTerrainTypeNoise;
@@ -41,6 +45,9 @@ import etcodehome.freeterraforged.world.worldgen.util.Seed;
 import net.minecraft.core.HolderGetter;
 import etcodehome.freeterraforged.world.worldgen.noise.module.Noise;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
 
 public record Heightmap(
     CellPopulator terrain,
@@ -50,10 +57,87 @@ public record Heightmap(
     Levels levels,
     ControlPoints controlPoints,
     float terrainFrequency,
-    @Nullable TerrainCeiling terrainCeiling
+    @Nullable TerrainCeiling terrainCeiling,
+    /** Which water is the open sea (OpenSea), made when first asked. */
+    OpenSea[] sea,
+	Shape[] shape,
+	FilterSettings.Extras extras
 ) implements AutoCloseable {
+	public Heightmap(CellPopulator terrain, CellPopulator region, Continent continent, Climate climate, Levels levels, ControlPoints controlPoints, float terrainFrequency, @Nullable TerrainCeiling terrainCeiling) {
+		this(terrain, region, continent, climate, levels, controlPoints, terrainFrequency, terrainCeiling, new OpenSea[1], new Shape[1], new FilterSettings.Extras(false));
+	}
+
 	
+	/**
+	 * The world's finished land (our filter stack's tiles, which FreeTerraForged's own height filters run in), given to
+	 * other mods that plan on the land ahead of it being generated (Streams Reflowing's planning threads): without it they
+	 * read the land as it is before any filter, and their streams float where the filters lowered it and cut gorges
+	 * (leaving spires) where they raised it. Registered by StackTiles (a record has no field for it), matched by identity.
+	 */
+	public interface FinishedLand {
+		Heightmap heightmap();
+
+		boolean wanted();
+
+		void applyPoint(Cell cell, float x, float z);
+	}
+
+	@SuppressWarnings("unchecked")
+	static volatile WeakReference<FinishedLand>[] FINISHED = new WeakReference[0];
+
+	@SuppressWarnings("unchecked")
+	public static synchronized void registerFinished(FinishedLand land) {
+		List<WeakReference<FinishedLand>> kept = new ArrayList<>();
+		for (WeakReference<FinishedLand> ref : FINISHED) {
+			FinishedLand other = ref.get();
+			if (other != null && other != land && other.heightmap() != land.heightmap()) {
+				kept.add(ref);
+			}
+		}
+		kept.add(new WeakReference<>(land));
+		FINISHED = kept.toArray(new WeakReference[0]);
+	}
+
+	@SuppressWarnings("unchecked")
+	public static synchronized void unregisterFinished(FinishedLand land) {
+		List<WeakReference<FinishedLand>> kept = new ArrayList<>();
+		for (WeakReference<FinishedLand> ref : FINISHED) {
+			FinishedLand other = ref.get();
+			if (other != null && other != land) {
+				kept.add(ref);
+			}
+		}
+		FINISHED = kept.toArray(new WeakReference[0]);
+	}
+
+	private boolean openSea(float x, float z) {
+		OpenSea open = this.sea[0];
+		if (open == null) {
+			open = this.sea[0] = new OpenSea(this, this.levels.water);
+		}
+		return open.at(x, z);
+	}
+
 	public void apply(Cell cell, float x, float z, boolean applyClimate) {
+		this.apply0(cell, x, z, applyClimate);
+		WeakReference<FinishedLand>[] finished = FINISHED;
+		for (int i = 0; i < finished.length; i++) {
+			FinishedLand land = finished[i].get();
+			if (land != null && land.heightmap() == this) {
+				if (land.wanted()) {
+					land.applyPoint(cell, x, z);
+				}
+				return;
+			}
+		}
+	}
+
+	/** The land as it is before any filter, whichever thread asks (apply may give a planner the finished land). */
+	public void applyRaw(Cell cell, float x, float z, boolean applyClimate) {
+		this.apply0(cell, x, z, applyClimate);
+	}
+
+	private void apply0(Cell cell, float x, float z, boolean applyClimate) {
 		if (!WorldgenPerfTracker.ACTIVE) {
 			this.applyTerrain(cell, x, z);
 			this.applyRivers(cell, x, z, this.continent.getRivermap(cell));
@@ -76,6 +160,10 @@ public record Heightmap(
 	}
 	
 	public void applyTerrain(Cell cell, float x, float z) {
+        if (this.terrain instanceof TestPlots) {
+            x = TestPlots.land(x);
+            z = TestPlots.land(z);
+        }
         cell.terrain = TerrainType.FLATS;
         this.continent.apply(cell, x, z);
         this.region.apply(cell, x, z);
@@ -107,21 +195,77 @@ public record Heightmap(
         if (this.terrainCeiling != null) {
             cell.height = this.terrainCeiling.apply(cell.height);
         }
+        Shape s = this.shape[0];
+        if (s != null) {
+            s.apply(cell, x, z);
+        }
         return false;
+	}
+
+	/** What the terrain's own land is given before any river is carved into it (real places' land): rivers are planned on it. */
+	public interface Shape {
+		void apply(Cell cell, float x, float z);
+
+		/** Whether it can tell yet what lies where (the world's climate may not be known at first). */
+		boolean known();
+
+		/** Sees to it that it can tell (a world's climate is asked for), waiting a little while; whether it can. */
+		default boolean learn() {
+			return this.known();
+		}
+
+		/** Works out beforehand, on all cores, what it needs to know about the land of an area. */
+		default void prepare(int x0, int z0, int x1, int z1) {
+		}
+
+		/** How much higher (below 0: lower) erosion and the filters leave the land at large here: rivers are planned on that land. */
+		default float sunk(float x, float z) {
+			return 0.0F;
+		}
+	}
+
+	/** The land and its climate with no river in it: for what the planning of rivers itself rests on. */
+	public void applyDry(Cell cell, float x, float z) {
+		this.applyTerrain(cell, x, z);
+		cell.terrainErosion = cell.erosion;
+		this.applyClimate(cell, x, z, true);
 	}
 	
 	public void applyRivers(Cell cell, float x, float z, Rivermap rivermap) {
+        if (this.terrain instanceof TestPlots) {
+            x = TestPlots.land(x);
+            z = TestPlots.land(z);
+        }
 		cell.terrainErosion = cell.erosion;
+        cell.uncarved = cell.height;
+        cell.uncarvedErosion = cell.erosion;
         rivermap.apply(cell, x, z);
         VolcanoPopulator.modifyVolcanoType(cell, this.levels);
 	}
 	
 	public void applyClimate(Cell cell, float x, float z, boolean applyClimate) {
+        boolean plots = this.terrain instanceof TestPlots;
+        if (plots) {
+            x = TestPlots.land(x);
+            z = TestPlots.land(z);
+        }
+        Terrain plotTerrain = cell.terrain;
         this.climate.apply(cell, x, z, applyClimate);
+        if (plots) {
+            // the climate step would turn land near the real coast into coast; a plot keeps the land it was given
+            cell.terrain = plotTerrain;
+            TestPlots.climate(cell, x);
+        }
         if (applyClimate) {
             this.applyRiparianErosion(cell);
         }
         cell.terrainErosion = cell.erosion;
+        if (this.extras.landFixes && !plots && cell.height <= this.levels.water && cell.terrain != null
+                && !cell.terrain.isRiver() && !cell.terrain.isLake() && !cell.terrain.isWetland() && !this.openSea(x, z)) {
+            // a hollow that reaches below the sea's level but is cut off from the sea: a lake or lagoon, not a piece of ocean
+            cell.terrain = TerrainType.LAKE;
+            cell.riverWaterLevel = Math.max(cell.riverWaterLevel, this.levels.water);
+        }
         float waterLevel = cell.riverWaterLevel > 0.0F ? cell.riverWaterLevel : this.levels.water;
         boolean isWater = cell.erosionMask || cell.height <= this.levels.ground
                 || (cell.terrain.isRiver() && cell.height <= waterLevel)
@@ -165,6 +309,10 @@ public record Heightmap(
     }
 
 	public void applyBiomeRegion(Cell cell, float x, float z) {
+        if (this.terrain instanceof TestPlots) {
+            x = TestPlots.land(x);
+            z = TestPlots.land(z);
+        }
 		if (!this.climate.applyInitialRegion(cell, x, z)) {
 			return;
 		}
@@ -199,7 +347,8 @@ public record Heightmap(
         );
         Levels levels = ctx.levels;
         float terrainFrequency = 1.0F / terrainSettings.general.globalHorizontalScale;
-        CellPopulator region = new RegionModule(regionConfig);
+        CellPopulator region = general.zones == null ? new RegionModule(regionConfig)
+            : new ZoneMap(Seed.toInt(ctx.seed.root() + 789125L), general.zones);
 
         Seed mountainSeed = ctx.seed.offset(general.terrainSeedOffset);
         Noise mountainShape = Noises.worleyEdge(mountainSeed.next(), general.legacyMountainScaling ? 1000 : Math.round(1000 * terrainSettings.mountains.horizontalScale * 2.25F), EdgeFunction.DISTANCE_2_ADD, DistanceFunction.EUCLIDEAN);
@@ -210,7 +359,8 @@ public record Heightmap(
 
         Noise ground = PresetNoiseData.getNoise(noiseLookup, PresetTerrainTypeNoise.GROUND);
         
-        CellPopulator terrainRegions = new RegionSelector(TerrainProvider.generateTerrain(ctx.seed, terrainSettings, regionConfig, levels, noiseLookup));
+        FilterSettings.Extras extras = preset.filters().extras;
+        CellPopulator terrainRegions = new RegionSelector(TerrainProvider.generateTerrain(ctx.seed, terrainSettings, regionConfig, levels, noiseLookup, extras.landFixes));
         CellPopulator terrainRegionBorders = Populators.makeBorder(ctx.seed, ground, terrainSettings.plains, terrainSettings.steppe, globalVerticalScale);
         CellPopulator terrainBlend = new RegionLerper(terrainRegionBorders, terrainRegions);
         CellPopulator mountains;
@@ -259,7 +409,8 @@ public record Heightmap(
 			continent.close();
 			throw failure;
 		}
-        CellPopulator land = new Blender(mountainShape, terrainBlend, mountains, 0.3F, 0.8F, 0.575F);
+        CellPopulator land = general.zones == null ? new Blender(mountainShape, terrainBlend, mountains, 0.3F, 0.8F, 0.575F)
+            : new ZoneLand(terrainRegions, terrainRegionBorders, general.zones.wallHeight() * levels.unit, general.globalHorizontalScale);
         
         // Keep existing terrain/noise seed draws unchanged.
         ClimateParameterSampler oceanClimate = ClimateParameterSampler.make(
@@ -283,13 +434,17 @@ public record Heightmap(
         
         // Wrap with archipelago layer if enabled
         if (ctx.preset.island().spawnIslands) {
-            terrain = new IslandBlender(terrain, new ArchipelagoPopulator(ctx.preset.island(), ctx.levels, controlPoints, ctx.seed, world.properties.oceanDepth), ctx.levels);
+            terrain = new IslandBlender(terrain, new ArchipelagoPopulator(ctx.preset.island(), ctx.levels, controlPoints, ctx.seed, world.properties.oceanDepth).beachesByTheShore(extras.landFixes), ctx.levels);
+        }
+
+        if (preset.filters().testPlots) {
+            terrain = new TestPlots(mountains, terrainBlend, terrainFrequency);
         }
 
         TerrainCeiling terrainCeiling = TerrainCeiling.isEnabled(preset)
             ? TerrainCeiling.make(world.properties)
             : null;
-        Heightmap heightmap = new Heightmap(terrain, region, continent, climate, levels, controlPoints, terrainFrequency, terrainCeiling);
+        Heightmap heightmap = new Heightmap(terrain, region, continent, climate, levels, controlPoints, terrainFrequency, terrainCeiling, new OpenSea[1], new Shape[1], extras);
         continent.bindHeightmap(heightmap, preset.rivers(), ctx.seed.root());
         return heightmap;
 	}

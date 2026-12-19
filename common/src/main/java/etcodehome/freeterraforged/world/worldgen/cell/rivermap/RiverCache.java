@@ -9,6 +9,8 @@ import etcodehome.freeterraforged.concurrent.ThreadPools;
 import etcodehome.freeterraforged.concurrent.cache.Cache;
 import etcodehome.freeterraforged.concurrent.cache.map.StampedLongMap;
 import etcodehome.freeterraforged.world.worldgen.WorldgenThreadCaches;
+import etcodehome.freeterraforged.world.worldgen.cell.rivermap.gen.GenWarp;
+import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.Network;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.voronoi.HydrologyPerfMetrics;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
@@ -16,9 +18,9 @@ import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
 public class RiverCache implements AutoCloseable {
     private static final int MAX_ENTRIES = 64;
 
-    protected final WorldgenThreadCaches.Generation generation = WorldgenThreadCaches.newGeneration();
+    protected volatile WorldgenThreadCaches.Generation generation = WorldgenThreadCaches.newGeneration();
     protected RiverGenerator generator;
-    protected Cache<Rivermap> cache;
+    protected volatile Cache<Rivermap> cache;
     private final ConcurrentHashMap<Long, InFlightSlot> inFlight = new ConcurrentHashMap<>();
     private final Set<Long> trackedKeys = ConcurrentHashMap.newKeySet(MAX_ENTRIES * 2);
 
@@ -50,8 +52,40 @@ public class RiverCache implements AutoCloseable {
     }
     
     public RiverCache(RiverGenerator generator) {
-        this.cache = new Cache<>(128, 5L, 1L, TimeUnit.MINUTES, StampedLongMap::new);
+        this.cache = newCache();
         this.generator = generator;
+    }
+
+    private static Cache<Rivermap> newCache() {
+        return new Cache<>(128, 5L, 1L, TimeUnit.MINUTES, StampedLongMap::new);
+    }
+
+    /**
+     * Set on a thread that asks for a biome only to make the world's climate known: it gets land without rivers at once, and
+     * nothing of it is kept.
+     */
+    public static final ThreadLocal<Boolean> WITHOUT_RIVERS = ThreadLocal.withInitial(() -> false);
+
+    private static Rivermap withoutRivers(int x, int z) {
+        return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
+    }
+
+    /** Forgets all rivers if they were planned before what they rest on was known (see {@link RiverGenerator#stale()}). */
+    private void dropStale() {
+        if (this.generator == null || !this.generator.mayBeStale()) {
+            return;
+        }
+        synchronized (this) {
+            if (this.generator.stale()) {
+                Cache<Rivermap> oldCache = this.cache;
+                WorldgenThreadCaches.Generation oldGeneration = this.generation;
+                this.cache = newCache();
+                this.generation = WorldgenThreadCaches.newGeneration();
+                this.trackedKeys.clear();
+                oldGeneration.invalidate();
+                oldCache.close();
+            }
+        }
     }
 
     /**
@@ -76,6 +110,7 @@ public class RiverCache implements AutoCloseable {
      * entry under the caller's raw continent coordinates.
      */
     public Rivermap getRiversForAlias(int rawX, int rawZ, int canonX, int canonZ) {
+        this.dropStale();
         long gen = this.generation.id();
         WorldgenThreadCaches.RiverMru tc = WorldgenThreadCaches.current().riverMru;
         if (tc.matches(gen, rawX, rawZ)) {
@@ -89,6 +124,9 @@ public class RiverCache implements AutoCloseable {
         long key = PosUtil.pack(canonX, canonZ);
         Rivermap rivermap = this.cache.getIfOpen(key);
         if (rivermap == null) {
+            if (WITHOUT_RIVERS.get()) {
+                return withoutRivers(canonX, canonZ);
+            }
             rivermap = this.computeRivers(canonX, canonZ, key);
         } else if (HydrologyPerfMetrics.isActive()) {
             HydrologyPerfMetrics.current().riverCacheSharedHits++;
@@ -100,6 +138,7 @@ public class RiverCache implements AutoCloseable {
     }
     
     public Rivermap getRivers(int x, int z) {
+        this.dropStale();
         long gen = this.generation.id();
         WorldgenThreadCaches.RiverMru tc = WorldgenThreadCaches.current().riverMru;
         if (tc.matches(gen, x, z)) {
@@ -113,6 +152,9 @@ public class RiverCache implements AutoCloseable {
         long key = PosUtil.pack(x, z);
         Rivermap rivermap = this.cache.getIfOpen(key);
         if (rivermap == null) {
+            if (WITHOUT_RIVERS.get()) {
+                return withoutRivers(x, z);
+            }
             rivermap = this.computeRivers(x, z, key);
         } else if (HydrologyPerfMetrics.isActive()) {
             HydrologyPerfMetrics.current().riverCacheSharedHits++;

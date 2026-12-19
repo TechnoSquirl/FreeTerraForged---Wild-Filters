@@ -1,21 +1,38 @@
 package etcodehome.freeterraforged.world.worldgen.runtime;
 
+import java.util.function.Predicate;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
+import etcodehome.freeterraforged.registries.FTFRegistries;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.concurrent.Resource;
+import etcodehome.freeterraforged.world.worldgen.biome.BiomeColumnCache;
 import etcodehome.freeterraforged.world.worldgen.biome.FTFClimateSampler;
 import etcodehome.freeterraforged.world.worldgen.biome.ClimateQuerySemantics;
+import etcodehome.freeterraforged.world.worldgen.biome.BiomeDither;
+import etcodehome.freeterraforged.world.worldgen.addon.LandAddon;
+import etcodehome.freeterraforged.world.worldgen.addon.LandAddons;
+import etcodehome.freeterraforged.world.worldgen.biome.ThemeBiome;
+import etcodehome.freeterraforged.world.worldgen.biome.SaltLakeGuard;
+import etcodehome.freeterraforged.world.worldgen.biome.Treeline;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
+import etcodehome.freeterraforged.world.worldgen.cell.heightmap.FilteredChunkCache;
+import etcodehome.freeterraforged.world.worldgen.densityfunction.tile.StackTiles;
+import org.jetbrains.annotations.Nullable;
 
 public final class WorldgenBiomeSelection {
 	private static final Set<WorldgenFacet> QUERY_FACETS = Set.of(
@@ -47,6 +64,7 @@ public final class WorldgenBiomeSelection {
 				transformed = merged;
 			}
 		}
+		transformed = withLandBiomes(plan, transformed);
 		if (transformed.isEmpty()) {
 			throw new IllegalStateException(
 				"FTF candidate-provider plan exposes no possible biomes; biome_composition="
@@ -56,6 +74,101 @@ public final class WorldgenBiomeSelection {
 			);
 		}
 		return Collections.unmodifiableSet(transformed);
+	}
+
+
+	/**
+	 * The biomes of land add-ons and themes are placed by the land, not by any climate, so no candidate table need hold them:
+	 * they are added to the possible biomes from the biome registry (when the add-on that defines them is there), for
+	 * their features, carvers and spawns to be part of the plan.
+	 */
+	private static Set<Holder<Biome>> withLandBiomes(WorldgenPlan plan, Set<Holder<Biome>> possible) {
+		if (plan.providerSelection().directInput().isPresent()) {
+			return possible;
+		}
+		LinkedHashSet<Holder<Biome>> merged = null;
+		List<String> ids = new ArrayList<>(preset(plan, preset -> preset.filters().enabled) ? LandAddons.biomes() : List.of());
+		if (fantasy(plan)) {
+			ids.addAll(List.of(ThemeBiome.IDS));
+		}
+		for (String id : ids) {
+			if (findBiome(possible, id) != null) {
+				continue;
+			}
+			Holder<Biome> holder = registryBiome(plan, id);
+			if (holder != null) {
+				if (merged == null) {
+					merged = new LinkedHashSet<>(possible);
+				}
+				merged.add(holder);
+			}
+		}
+		return merged == null ? possible : merged;
+	}
+
+	@Nullable
+	private static Holder<Biome> findBiome(Set<Holder<Biome>> biomes, String id) {
+		for (Holder<Biome> holder : biomes) {
+			if (holder.unwrapKey().map(key -> key.location().toString().equals(id)).orElse(false)) {
+				return holder;
+			}
+		}
+		return null;
+	}
+
+	/** Each land add-on's biomes, in LandAddons' order; null where the world has not got one. */
+	@SuppressWarnings("unchecked")
+	private static Holder<Biome>[][] addonBiomes(Set<Holder<Biome>> possible) {
+		return LandAddons.all().stream()
+			.map(addon -> addon.biomes().stream().map(id -> findBiome(possible, id)).toArray(Holder[]::new))
+			.toArray(Holder[][]::new);
+	}
+
+	/** Whether the world's preset has zones with a theme (Themes). */
+	private static boolean fantasy(WorldgenPlan plan) {
+		return preset(plan, preset -> preset.terrain().general.zones != null && preset.terrain().general.zones.fantasy());
+	}
+
+	private static boolean preset(WorldgenPlan plan, Predicate<Preset> asked) {
+		try {
+			return plan.owner().registries().registry(FTFRegistries.PRESET)
+				.map(presets -> presets.get(Preset.KEY))
+				.map(preset -> asked.test(preset.acting()))
+				.orElse(false);
+		} catch (RuntimeException unavailable) {
+			return false;
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	@Nullable
+	private static Holder<Biome>[] themeBiomes(WorldgenPlan plan, Set<Holder<Biome>> possible) {
+		if (!fantasy(plan)) {
+			return null;
+		}
+		Holder<Biome>[] table = new Holder[ThemeBiome.IDS.length];
+		for (int i = 0; i < table.length; i++) {
+			table[i] = findBiome(possible, ThemeBiome.IDS[i]);
+		}
+		return table;
+	}
+
+	@Nullable
+	private static Holder<Biome> registryBiome(WorldgenPlan plan, String id) {
+		try {
+			ResourceLocation location = ResourceLocation.tryParse(id);
+			if (location == null) {
+				return null;
+			}
+			return plan.owner().registries().registryOrThrow(Registries.BIOME)
+				.getHolder(ResourceKey.create(
+					Registries.BIOME, location
+				))
+				.<Holder<Biome>>map(holder -> holder)
+				.orElse(null);
+		} catch (RuntimeException unavailable) {
+			return null;
+		}
 	}
 
 	private static String describe(PlanDescriptor descriptor) {
@@ -133,8 +246,8 @@ public final class WorldgenBiomeSelection {
 	static Executable prepare(
 		WorldgenPlan plan,
 		Set<Holder<Biome>> possibleBiomes,
-		@org.jetbrains.annotations.Nullable ClimateQuerySemantics fallbackSemantics,
-		@org.jetbrains.annotations.Nullable WorldgenRuntimeBinding ownerBinding
+		@Nullable ClimateQuerySemantics fallbackSemantics,
+		@Nullable WorldgenRuntimeBinding ownerBinding
 	) {
 		requireExecutablePlan(plan);
 		return new Executable(plan, possibleBiomes, fallbackSemantics, ownerBinding);
@@ -152,10 +265,19 @@ public final class WorldgenBiomeSelection {
 		private final boolean isolatedParallelRead;
 		private final Set<Holder<Biome>> possibleBiomes;
 
-		@org.jetbrains.annotations.Nullable
+		@Nullable
 		private final ClimateQuerySemantics fallbackSemantics;
-		@org.jetbrains.annotations.Nullable
+		@Nullable
 		private final WorldgenRuntimeBinding ownerBinding;
+		/** Whether "finish" runs (never over a direct custom source), and the biomes land places itself if the world has them. */
+		private final boolean domainHooks;
+		/** Whether biome borders are ragged, and salt lakes and the tree line kept to their places (FilterSettings.Extras). */
+		private final boolean touches;
+		@Nullable
+		private final Holder<Biome>[][] addonBiomes;
+		@Nullable
+		private final Holder<Biome>[] themeBiomes;
+		private final Holder<Biome> alpineCold, alpineMild;
 
 		private Executable(WorldgenPlan plan, Set<Holder<Biome>> possibleBiomes) {
 			this(plan, possibleBiomes, null, null);
@@ -164,8 +286,8 @@ public final class WorldgenBiomeSelection {
 		private Executable(
 			WorldgenPlan plan,
 			Set<Holder<Biome>> possibleBiomes,
-			@org.jetbrains.annotations.Nullable ClimateQuerySemantics fallbackSemantics,
-			@org.jetbrains.annotations.Nullable WorldgenRuntimeBinding ownerBinding
+			@Nullable ClimateQuerySemantics fallbackSemantics,
+			@Nullable WorldgenRuntimeBinding ownerBinding
 		) {
 			this.fallbackSemantics = fallbackSemantics;
 			this.ownerBinding = ownerBinding;
@@ -179,6 +301,12 @@ public final class WorldgenBiomeSelection {
 			this.execution = plan.execution();
 			this.isolatedParallelRead = this.execution.supportsIsolatedParallelRead(QUERY_FACETS);
 			this.possibleBiomes = Set.copyOf(possibleBiomes);
+			this.domainHooks = this.directInput == null;
+			this.touches = this.domainHooks && preset(plan, preset -> preset.filters().extras.biomes);
+			this.addonBiomes = this.domainHooks ? addonBiomes(this.possibleBiomes) : null;
+			this.themeBiomes = this.domainHooks ? themeBiomes(plan, this.possibleBiomes) : null;
+			this.alpineCold = this.domainHooks ? findBiome(this.possibleBiomes, "still_life:boreal_alpine_tundra") : null;
+			this.alpineMild = this.domainHooks ? findBiome(this.possibleBiomes, "still_life:alpine_tundra") : null;
 		}
 
 		public WorldgenPlan plan() {
@@ -199,11 +327,25 @@ public final class WorldgenBiomeSelection {
 			int quartZ,
 			Climate.Sampler sampler
 		) {
+			return this.resolve(quartX, quartY, quartZ, sampler, false);
+		}
+
+		/**
+		 * generating: the biome is for a chunk being made (or a single spot of the world), so a salt lake is judged
+		 * by the finished terrain; a search (locate, preview, spawn) passes false and is judged by the raw land.
+		 */
+		public Holder<Biome> resolve(
+			int quartX,
+			int quartY,
+			int quartZ,
+			Climate.Sampler sampler,
+			boolean generating
+		) {
 			if (this.isolatedParallelRead) {
-				return this.resolveOwned(quartX, quartY, quartZ, sampler);
+				return this.resolveOwned(quartX, quartY, quartZ, sampler, generating);
 			}
 			return this.execution.execute(
-				QUERY_FACETS, () -> this.resolveOwned(quartX, quartY, quartZ, sampler)
+				QUERY_FACETS, () -> this.resolveOwned(quartX, quartY, quartZ, sampler, generating)
 			);
 		}
 
@@ -211,7 +353,23 @@ public final class WorldgenBiomeSelection {
 			int quartX,
 			int quartY,
 			int quartZ,
-			Climate.Sampler sampler
+			Climate.Sampler sampler,
+			boolean generating
+		) {
+			boolean was = FilteredChunkCache.quick(this.quickLook(sampler, quartX, quartZ));
+			try {
+				return this.resolveOwned0(quartX, quartY, quartZ, sampler, generating);
+			} finally {
+				FilteredChunkCache.quick(was);
+			}
+		}
+
+		private Holder<Biome> resolveOwned0(
+			int quartX,
+			int quartY,
+			int quartZ,
+			Climate.Sampler sampler,
+			boolean generating
 		) {
 			if (this.directInput != null) {
 				return this.replacement.apply(
@@ -225,11 +383,38 @@ public final class WorldgenBiomeSelection {
 				generatorContext = this.adoptFallbackSemantics(rtfSampler, "FTF biome selection sampler has no generator context");
 			}
 
+			WorldgenPlans.SpatialResult spatial = this.spatialAt(rtfSampler, generatorContext, quartX, quartZ);
+			Climate.TargetPoint target = this.samplerDecoration.sample(sampler, quartX, quartY, quartZ);
+			return this.finish(
+				this.select(spatial, target, quartX, quartY, quartZ, sampler, generatorContext),
+				spatial, target, quartX, quartY, quartZ, sampler, rtfSampler, generatorContext, generating
+			);
+		}
+
+		/** Whether this place is only asked about, not made: see FilteredChunkCache.quick. */
+		private boolean quickLook(Climate.Sampler sampler, int quartX, int quartZ) {
+			if ((Object)sampler instanceof FTFClimateSampler own) {
+				ClimateQuerySemantics semantics = own.climateQuerySemantics();
+				GeneratorContext context = semantics == null ? null : semantics.surfaceContext();
+				if (context != null && context.filters != null && context.filters.stackTiles() != null) {
+					return !context.filters.stackTiles().isMaking(quartX, quartZ);
+				}
+			}
+			return false;
+		}
+
+		/** The biome cell that owns a quart: from the sampler's cache, else worked out and kept there. */
+		private WorldgenPlans.SpatialResult spatialAt(
+			FTFClimateSampler rtfSampler,
+			GeneratorContext generatorContext,
+			int quartX,
+			int quartZ
+		) {
 			WorldgenPlans.SpatialResult spatial = rtfSampler.getBiomeCellCache()
 				.find(this.plan, quartX, quartZ);
 			if (spatial == null) {
-				etcodehome.freeterraforged.world.worldgen.biome.BiomeColumnCache colCache =
-					etcodehome.freeterraforged.world.worldgen.biome.BiomeColumnCache.get();
+				BiomeColumnCache colCache =
+					BiomeColumnCache.get();
 				if (colCache.matches(generatorContext.cacheGenerationId(), quartX, quartZ)) {
 					spatial = this.requireSpatialResolver().resolve(
 						colCache.regionX, colCache.regionZ
@@ -245,10 +430,93 @@ public final class WorldgenBiomeSelection {
 				}
 				rtfSampler.getBiomeCellCache().store(this.plan, quartX, quartZ, spatial);
 			}
-			return this.select(
-				spatial, this.samplerDecoration.sample(sampler, quartX, quartY, quartZ),
-				quartX, quartY, quartZ, sampler, generatorContext
-			);
+			return spatial;
+		}
+
+		/**
+		 * Our last word on a biome FreeTerraForged's plan has picked (after its sampler decoration, provider
+		 * selection, selection decoration and replacement, so after anything hooked into those): ragged biome edges
+		 * (BiomeDither: the lookup moved a little, never into or out of water), salt lakes only on flat ground
+		 * (SaltLakeGuard: else picked again with the erosion moved), and the biomes of land add-ons and themes.
+		 */
+		private Holder<Biome> finish(
+			Holder<Biome> biome,
+			WorldgenPlans.SpatialResult spatial,
+			Climate.TargetPoint target,
+			int quartX,
+			int quartY,
+			int quartZ,
+			Climate.Sampler sampler,
+			FTFClimateSampler rtfSampler,
+			GeneratorContext generatorContext,
+			boolean generating
+		) {
+			if (!this.domainHooks) {
+				return biome;
+			}
+			long t0 = System.nanoTime();
+			int useX = quartX;
+			int useZ = quartZ;
+			// ragged edges cost a second biome choice per lookup; Streams Reflowing asks millions while it plans its
+			// streams (the game waits for that land), and an edge moved by a few blocks changes nothing it plans by:
+			// on its threads they are left out
+			if (this.touches && !BiomeDither.water(biome)
+				&& !StackTiles.plannerThread()) {
+				int dx = BiomeDither.offset(quartX, quartZ, 0);
+				int dz = BiomeDither.offset(quartX, quartZ, 1);
+				if (dx != 0 || dz != 0) {
+					WorldgenPlans.SpatialResult movedSpatial = this.spatialAt(
+						rtfSampler, generatorContext, quartX + dx, quartZ + dz
+					);
+					Climate.TargetPoint movedTarget = this.samplerDecoration.sample(
+						sampler, quartX + dx, quartY, quartZ + dz
+					);
+					Holder<Biome> moved = this.select(
+						movedSpatial, movedTarget, quartX + dx, quartY, quartZ + dz, sampler, generatorContext
+					);
+					if (moved != biome && !BiomeDither.water(moved)) {
+						biome = moved;
+						spatial = movedSpatial;
+						target = movedTarget;
+						useX = quartX + dx;
+						useZ = quartZ + dz;
+					}
+				}
+			}
+			long t1 = System.nanoTime();
+			if (this.touches && SaltLakeGuard.salt(biome)
+				&& !SaltLakeGuard.flat(generatorContext, useX, useZ, generating)) {
+				for (long erosion : SaltLakeGuard.EROSION_OFFSETS) {
+					Holder<Biome> other = this.select(
+						spatial,
+						new Climate.TargetPoint(
+							target.temperature(), target.humidity(), target.continentalness(),
+							target.erosion() + erosion, target.depth(), target.weirdness()
+						),
+						useX, quartY, useZ, sampler, generatorContext
+					);
+					if (!SaltLakeGuard.salt(other)) {
+						biome = other;
+						break;
+					}
+				}
+			}
+			long t2 = System.nanoTime();
+			Holder<Biome> result = biome;
+			if (this.addonBiomes.length > 0 && generatorContext != null && generatorContext.filters != null && generatorContext.filters.stackTiles() != null) {
+				List<LandAddon.World> addons = generatorContext.filters.stackTiles().stack().addons();
+				for (int i = 0; i < Math.min(addons.size(), this.addonBiomes.length); i++) {
+					result = addons.get(i).biome(generatorContext, this.addonBiomes[i], useX, useZ, result);
+				}
+			}
+			if (this.themeBiomes != null) {
+				result = ThemeBiome.limit(generatorContext, this.themeBiomes, useX, useZ, result);
+			}
+			if (this.touches) {
+				result = Treeline.limit(generatorContext, this.alpineCold, this.alpineMild, useX, quartY, useZ, result);
+			}
+			HookTiming.add(t1 - t0, t2 - t1, System.nanoTime() - t2);
+			return result;
 		}
 
 		public Holder<Biome> resolveInCell(
@@ -259,17 +527,36 @@ public final class WorldgenBiomeSelection {
 			long biomeCellX,
 			long biomeCellZ
 		) {
-			if (this.isolatedParallelRead) {
-				return this.resolveOwnedInCell(
-					quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ
+			return this.resolveInCell(quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ, false);
+		}
+
+		/** generating: see resolve. */
+		public Holder<Biome> resolveInCell(
+			int quartX,
+			int quartY,
+			int quartZ,
+			Climate.Sampler sampler,
+			long biomeCellX,
+			long biomeCellZ,
+			boolean generating
+		) {
+			// (round resolveOwnedInCell, not in it: Worldgen Accelerator hooks into that method)
+			boolean was = FilteredChunkCache.quick(this.quickLook(sampler, quartX, quartZ));
+			try {
+				if (this.isolatedParallelRead) {
+					return this.resolveOwnedInCell(
+						quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ, generating
+					);
+				}
+				return this.execution.execute(
+					QUERY_FACETS,
+					() -> this.resolveOwnedInCell(
+						quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ, generating
+					)
 				);
+			} finally {
+				FilteredChunkCache.quick(was);
 			}
-			return this.execution.execute(
-				QUERY_FACETS,
-				() -> this.resolveOwnedInCell(
-					quartX, quartY, quartZ, sampler, biomeCellX, biomeCellZ
-				)
-			);
 		}
 
 		private Holder<Biome> resolveOwnedInCell(
@@ -278,7 +565,8 @@ public final class WorldgenBiomeSelection {
 			int quartZ,
 			Climate.Sampler sampler,
 			long biomeCellX,
-			long biomeCellZ
+			long biomeCellZ,
+			boolean generating
 		) {
 			if (this.directInput != null) {
 				return this.replacement.apply(
@@ -293,9 +581,10 @@ public final class WorldgenBiomeSelection {
 			}
 			WorldgenPlans.SpatialResult spatial = this.requireSpatialResolver()
 				.resolve(biomeCellX, biomeCellZ);
-			return this.select(
-				spatial, this.samplerDecoration.sample(sampler, quartX, quartY, quartZ),
-				quartX, quartY, quartZ, sampler, generatorContext
+			Climate.TargetPoint target = this.samplerDecoration.sample(sampler, quartX, quartY, quartZ);
+			return this.finish(
+				this.select(spatial, target, quartX, quartY, quartZ, sampler, generatorContext),
+				spatial, target, quartX, quartY, quartZ, sampler, rtfSampler, generatorContext, generating
 			);
 		}
 
@@ -339,6 +628,23 @@ public final class WorldgenBiomeSelection {
 			long biomeCellX,
 			long biomeCellZ
 		) {
+			boolean was = FilteredChunkCache.quick(this.quickLook(sampler, quartX, quartZ));
+			try {
+				return this.resolveSampledOwnedInCell0(quartX, quartY, quartZ, sampler, target, biomeCellX, biomeCellZ);
+			} finally {
+				FilteredChunkCache.quick(was);
+			}
+		}
+
+		private Holder<Biome> resolveSampledOwnedInCell0(
+			int quartX,
+			int quartY,
+			int quartZ,
+			Climate.Sampler sampler,
+			Climate.TargetPoint target,
+			long biomeCellX,
+			long biomeCellZ
+		) {
 			FTFClimateSampler rtfSampler = requireOwnedSampler(sampler);
 			GeneratorContext generatorContext = rtfSampler.climateQuerySemantics().surfaceContext();
 			if (generatorContext == null) {
@@ -346,9 +652,10 @@ public final class WorldgenBiomeSelection {
 			}
 			WorldgenPlans.SpatialResult spatial = this.requireSpatialResolver()
 				.resolve(biomeCellX, biomeCellZ);
-			return this.select(
-				spatial, Objects.requireNonNull(target, "sampled climate target"),
-				quartX, quartY, quartZ, sampler, generatorContext
+			Objects.requireNonNull(target, "sampled climate target");
+			return this.finish(
+				this.select(spatial, target, quartX, quartY, quartZ, sampler, generatorContext),
+				spatial, target, quartX, quartY, quartZ, sampler, rtfSampler, generatorContext, false
 			);
 		}
 

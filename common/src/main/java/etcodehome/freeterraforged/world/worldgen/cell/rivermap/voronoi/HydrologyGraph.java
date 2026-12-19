@@ -164,6 +164,9 @@ public final class HydrologyGraph {
             }
         }
 
+        /** The even slope a valley's sides go by where the water itself falls in steps (Falls), or null. */
+        public float[] valleyY;
+
         public boolean isSecondaryChannel() {
             return distributary || floodplainBraid;
         }

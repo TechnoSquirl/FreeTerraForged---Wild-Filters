@@ -3,17 +3,21 @@ package etcodehome.freeterraforged.mixin;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.FTFRandomState;
 import etcodehome.freeterraforged.world.worldgen.IChunkCellsHolder;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
+import etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid;
+import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.ContinentalHydrology;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.RiverCarverSettings;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 import etcodehome.freeterraforged.world.worldgen.surface.FTFSurfaceSystem;
+import etcodehome.freeterraforged.world.worldgen.surface.rule.FastStrataSequenceRule;
 import etcodehome.freeterraforged.world.worldgen.surface.rule.StrataRule;
 import org.spongepowered.asm.mixin.Implements;
 import org.spongepowered.asm.mixin.Interface;
@@ -78,7 +82,7 @@ class MixinSurfaceSystem {
 	)
 	private SurfaceRules.RuleSource freeterraforged$optimizeSurfaceRule(SurfaceRules.RuleSource ruleSource) {
 		if ((Object) this.randomState instanceof FTFRandomState ftfRandomState && ftfRandomState.generatorContext() != null) {
-			return etcodehome.freeterraforged.world.worldgen.surface.rule.FastStrataSequenceRule.optimize(ruleSource);
+			return FastStrataSequenceRule.optimize(ruleSource);
 		}
 		return ruleSource;
 	}
@@ -135,13 +139,13 @@ class MixinSurfaceSystem {
 		Cell[] chunkCells = holder != null ? holder.freeterraforged$getOrCreateChunkCells(genCtx) : null;
 
 		Cell neighborScratch = new Cell();
-		java.util.function.BiFunction<Integer, Integer, Cell> cellGetter = (gx, gz) -> {
+		BiFunction<Integer, Integer, Cell> cellGetter = (gx, gz) -> {
 			int lx = gx - minBlockX;
 			int lz = gz - minBlockZ;
 			if (chunkCells != null && lx >= -1 && lx <= 16 && lz >= -1 && lz <= 16
-					&& (chunkCells.length >= etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid.HOLDER_ARRAY_LENGTH
+					&& (chunkCells.length >= ChunkFilterGrid.HOLDER_ARRAY_LENGTH
 						|| (lx >= 0 && lx < 16 && lz >= 0 && lz < 16))) {
-				return etcodehome.freeterraforged.world.worldgen.cell.filter.ChunkFilterGrid.getPaddedCell(chunkCells, lx, lz);
+				return ChunkFilterGrid.getPaddedCell(chunkCells, lx, lz);
 			}
 			boolean perfActive = WorldgenPerfTracker.isActive();
 			WorldgenPerfTracker.ThreadStats ts = perfActive ? WorldgenPerfTracker.threadStats() : null;
@@ -160,6 +164,7 @@ class MixinSurfaceSystem {
 		};
 
 		var levels = genCtx.heightmap.levels();
+		boolean finishedRivers = genCtx.heightmap.extras().rivers;
 		float oceanLevel = levels.water;
 		int oceanY = levels.scale(oceanLevel);
 		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -214,7 +219,8 @@ class MixinSurfaceSystem {
 						}
 
 						// adjust this column to be averaged so it makes the waterfalls more natural like.
-						if (isTransitionColumn && multiBlockDrop) {
+						// (a finished river's fall keeps its lip of rock: hollowed out here and there along a slanting lip it was a row of teeth)
+						if (isTransitionColumn && multiBlockDrop && !finishedRivers) {
 							scaledY = (scaledY + lowestNeighborWaterY) / 2;
 						}
 
@@ -270,7 +276,8 @@ class MixinSurfaceSystem {
 							if ((neighborCell.terrain.isRiver() || neighborCell.terrain.isLake()) && neighborCell.riverWaterLevel > 0) {
 								int nWaterY = freeterraforged$resolveWaterY(neighborCell, levels, oceanLevel, oceanY);
 
-								if (nWaterY > maxNeighborWaterY) {
+								// (a dry bank of the river has a water level too)
+								if (nWaterY > maxNeighborWaterY && (!finishedRivers || nWaterY > levels.scale(neighborCell.height))) {
 									maxNeighborWaterY = nWaterY;
 								}
 							}
@@ -278,9 +285,13 @@ class MixinSurfaceSystem {
 
 						// If a neighboring water block is higher than our terrain, build a stone pillar up to match it.
 						if (maxNeighborWaterY > scaledY) {
+							// (of what the ground there is made of)
+							pos.set(globalX, scaledY, globalZ);
+							BlockState own = chunk.getBlockState(pos);
+							BlockState bank = !finishedRivers || own.isAir() || !own.getFluidState().isEmpty() || !own.blocksMotion() ? stone : own;
 							for (int wy = scaledY + 1; wy <= maxNeighborWaterY; wy++) {
 								pos.set(globalX, wy, globalZ);
-								chunk.setBlockState(pos, stone, false);
+								chunk.setBlockState(pos, bank, false);
 							}
 						}
 					}
@@ -289,7 +300,7 @@ class MixinSurfaceSystem {
 		}
 	}
 
-	private static int freeterraforged$resolveWaterY(Cell cell, etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels levels, float oceanLevel, int oceanY) {
+	private static int freeterraforged$resolveWaterY(Cell cell, Levels levels, float oceanLevel, int oceanY) {
 		float waterNorm = (cell.riverWaterLevel > 0.0F)
 				? cell.riverWaterLevel
 				: (ContinentalHydrology.getComplexWaterHeight(

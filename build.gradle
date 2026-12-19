@@ -68,7 +68,7 @@ tasks.register("checkPathPurity") {
             (java.util.regex.Pattern.compile('"[^"]*(\\.(gemini|cursor|agent))[/\\\\]')): "Hardcoded agent-specific directory in string literal"
         ]
         def violations = []
-        fileTree(dir: ".", include: ["common/src/**", "fabric/src/**", "neoforge/src/**"]).each { file ->
+        fileTree(dir: ".", include: ["common/src/**", "fabric/src/**", "neoforge/src/**"], exclude: ["**/*.land"]).each { file ->
             int lineNum = 0
             file.eachLine("UTF-8") { line ->
                 lineNum++
