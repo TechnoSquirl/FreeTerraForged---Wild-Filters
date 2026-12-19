@@ -23,7 +23,8 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **World Lab** (NeoForge only): change the filters of a world you already play. Land nobody has been near is made again with them.
 
 ### Water and ice
-- **Finished rivers**: shallow beds, natural banks, side rivers that join facing downstream, and rivers that grow wider on their way. Steep slopes become waterfalls with pools and boulders below them: the steeper the slope, the taller the fall, up to about 46 blocks.
+- **Finished rivers**: shallow beds, natural banks, side rivers that join facing downstream, and rivers that grow wider on their way. Steep slopes become waterfalls with pools and boulders below them: the steeper the slope, the taller the fall, up to about 30 blocks. The valley below a fall takes the shape and the ground of the land round it.
+- **Islands**: islands of about 300 blocks and more have streams of their own, and lakes where the land holds the water.
 - **River current**: FreeTerraForged's rivers already move boats. Now they carry players, animals and dropped items too. You can switch it off with **Flow Pushes Swimmers** on the River page.
 - **Glaciers**: valley glaciers on the highest mountains and in arctic cold, with crevasses, ice tunnels, streams on the ice, and a lake and river where they end. Choose how many, how far down and how thick.
 
@@ -32,6 +33,8 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **Rock beds**: tilted layers of rock that suit the climate, in place of the usual strata.
 - **Biome borders**: uneven instead of straight, and salt lakes only on level ground. With Still Life installed, forests also stop at the tree line.
 - **Land fixes**: no deep pits far inland, lakes in low basins, beaches only by the shore, and a spawn on dry land.
+- **Structures**: village houses that would hang over a slope are left out, pyramids and ruins stay out of villages, and ocean monuments stay under water.
+- **Faster start**: strongholds are looked for in the background, at the same places as before.
 
 ### For mod and pack makers
 - **Land add-ons**: another mod can add its own land, biomes and rock through `LandAddon`.
@@ -339,7 +342,7 @@ Everything here is for the whole world.
 | **Rock beds** | Tilted layers of rock that suit the climate |
 | **Biome borders** | Uneven borders, and salt lakes only on level ground. With Still Life installed, forests stop at the tree line. |
 | **Land fixes** | No pits far inland, lakes in low basins, beaches only by the shore, and a spawn on dry land |
-| **Finished rivers** | Side rivers join facing downstream, steep slopes become waterfalls, rivers widen on their way to the sea, and hollows inland that rivers would end in are filled |
+| **Finished rivers** | Side rivers join facing downstream, steep slopes become waterfalls, rivers widen on their way to the sea, larger islands have streams and lakes, and hollows inland that rivers would end in are filled |
 | **Glaciers** | At most 1 to 4 for each area of 6144 by 6144 blocks. You set how far down they come, how thick they are, how cold it must be and how many crevasses they have, and whether they have ice tunnels and a meltwater lake and river. |
 
 Finished rivers and Glaciers are not part of the switch at the top. The preview does not draw glaciers; use `/ftf glacier` in the world to find one.

@@ -188,7 +188,7 @@ public record Heightmap(
                     ? Math.clamp(cell.controlPoint / shallowOceanCP, 0.0F, 1.0F)
                     : 0.0F;
             cell.height = Math.max(0.0F, this.levels.water - this.levels.unit * (6.0F + 28.0F * (1.0F - cpFrac)));
-            return true;
+            return !this.island(cell, x, z);
         }
         this.region.apply(cell, x, z);
         this.terrain.apply(cell, x * this.terrainFrequency, z * this.terrainFrequency);
@@ -200,6 +200,32 @@ public record Heightmap(
             s.apply(cell, x, z);
         }
         return false;
+	}
+
+	/**
+	 * Islands lie in the open sea, where no land was looked for: none had a river or a lake. Gives the cell an island's land where
+	 * there is some (with Finished rivers).
+	 */
+	private boolean island(Cell cell, float x, float z) {
+        if (!this.extras.rivers || !(this.terrain instanceof IslandBlender islands) || !islands.near(x * this.terrainFrequency, z * this.terrainFrequency)) {
+            return false;
+        }
+        float sea = cell.height;
+        this.region.apply(cell, x, z);
+        this.terrain.apply(cell, x * this.terrainFrequency, z * this.terrainFrequency);
+        if (this.terrainCeiling != null) {
+            cell.height = this.terrainCeiling.apply(cell.height);
+        }
+        Shape s = this.shape[0];
+        if (s != null) {
+            s.apply(cell, x, z);
+        }
+        if (cell.height <= this.levels.water) {
+            cell.height = Math.min(cell.height, this.levels.water - this.levels.unit);
+            cell.terrain = TerrainType.FLATS;
+            return false;
+        }
+        return true;
 	}
 
 	/** What the terrain's own land is given before any river is carved into it (real places' land): rivers are planned on it. */

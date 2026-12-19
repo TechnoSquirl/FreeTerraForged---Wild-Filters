@@ -70,6 +70,8 @@ public final class StackTiles {
       final float[] weirdness = new float[SIZE * SIZE];
       final float[] addon = new float[SIZE * SIZE];
       final float[] addonWater = new float[SIZE * SIZE];
+      /** Cell.fall, where the tile has a waterfall. */
+      float[] fall;
       /** Glaciers (null where the tile has none): the rock's height under the ice, and the columns of their meltwater. */
       float[] ice;
       Cell[] wet;
@@ -413,6 +415,7 @@ public final class StackTiles {
       cell.weirdness = data.weirdness[i];
       cell.addon = data.addon[i];
       cell.addonWater = data.addonWater[i];
+      cell.fall = data.fall == null ? 0.0F : data.fall[i];
       if (data.ice != null) {
          cell.ice = data.ice[i];
       }
@@ -1154,9 +1157,17 @@ public final class StackTiles {
       this.besideRivers(cells, was, off);
       this.aboveSea(cells, was);
       this.aboveRivers(cells, was, off, lies[0]);
+      if (this.context.heightmap.extras().rivers) {
+         this.landOnSides(cells);
+         this.wearSides(cells, x0, z0, source);
+      }
       this.keepBeds(cells, deep);
       if (this.context.heightmap.extras().rivers) {
          this.shapeBanks(cells, x0, z0);
+      }
+      float[] falls = this.context.heightmap.extras().rivers ? this.byFalls(cells) : null;
+      if (falls != null) {
+         this.noRims(cells, falls);
       }
       // erosion takes the shore no lower than the water (the land was lowered round it first, some of it to below a lake): what
       // is given back is land that was there, never more
@@ -1165,7 +1176,7 @@ public final class StackTiles {
             natural[i] = cells[i].height;
          }
       }
-      this.holdBanks(cells, natural, true);
+      this.holdBanks(cells, natural, true, falls);
       lap(3, t);
       return cells;
    }
@@ -1240,6 +1251,12 @@ public final class StackTiles {
             data.weirdness[i] = cell.weirdness;
             data.addon[i] = cell.addon;
             data.addonWater[i] = cell.addonWater;
+            if (cell.fall > 0.0F) {
+               if (data.fall == null) {
+                  data.fall = new float[SIZE * SIZE];
+               }
+               data.fall[i] = cell.fall;
+            }
             if (data.ice != null) {
                data.ice[i] = cell.ice;
             }
@@ -1410,8 +1427,14 @@ public final class StackTiles {
             // what wears the bank down wears it right to the water, or it stood as a lip before what was dug behind it; but no
             // deeper than a floor that rises gently from the river on. What is heaped up comes in slowly.
             if (c.height > was[i]) {
-               float t = Math.max(0.0F, (way[i] - 1.0F) / (WORN - 1.0F));
-               c.height = was[i] + (c.height - was[i]) * t * t * (3.0F - 2.0F * t);
+               float t = Math.max(0.0F, (way[i] - 1.0F) / (WORN - 1.0F)), up = (c.height - was[i]) * t * t * (3.0F - 2.0F * t);
+               if (this.context.heightmap.extras().rivers && (way[i] < WORN || lies != null)) {
+                  // and is never much so near a river: heaped up by thirty blocks, the land stood along it as a wall
+                  float d = way[i] < WORN ? way[i] : Math.max(WORN, off(off, i % TOTAL, i / TOTAL)), most = (0.5F + 0.2F * d) * unit;
+                  float free = ease((d - 50.0F) / 70.0F);
+                  up = up * free + most * (1.0F - (float)Math.exp(-up / most)) * (1.0F - free);
+               }
+               c.height = was[i] + up;
             } else if (way[i] < WORN || lies != null) {
                boolean by = way[i] < WORN;
                float d = by ? way[i] : Math.max(WORN, off(off, i % TOTAL, i / TOTAL)), water = lies == null ? level[i] : off(lies, i % TOTAL, i / TOTAL);
@@ -1433,6 +1456,136 @@ public final class StackTiles {
          }
       }
       this.holdBanks(cells, was, true);
+   }
+
+   /** Over how many blocks to each side the land is evened out to find its smaller shapes, and how far (blocks) these may raise or lower a valley's side. */
+   private static final int SHAPES = 8;
+   private static final float RELIEF = 7.0F;
+
+   /**
+    * The sides of a gorge below a waterfall are cut through the land, and keep its shapes: the ridges, hollows and ledges the land had there come down them,
+    * from a few blocks off the water on and the more the deeper the river has cut in. They were as even as a ramp, in any country.
+    */
+   private void landOnSides(Cell[] cells) {
+      float unit = this.context.levels.unit;
+      int n = TOTAL;
+      boolean any = false;
+      for (int i = 0; i < cells.length && !any; i++) {
+         any = cells[i].gorge > 0.0F && !wet(cells[i]);
+      }
+      if (!any) {
+         return;
+      }
+      float[] across = new float[n * n], even = new float[n * n];
+      for (int pass = 0; pass < 2; pass++) {
+         for (int z = 0; z < n; z++) {
+            for (int x = 0; x < n; x++) {
+               float sum = 0.0F, all = 0.0F;
+               for (int d = -SHAPES; d <= SHAPES; d++) {
+                  int q = pass == 0 ? x + d : z + d;
+                  if (q >= 0 && q < n) {
+                     float w = SHAPES + 1 - Math.abs(d);
+                     sum += w * (pass == 0 ? cells[z * n + q].uncarved : across[q * n + x]);
+                     all += w;
+                  }
+               }
+               (pass == 0 ? across : even)[z * n + x] = sum / all;
+            }
+         }
+      }
+      float[] level = new float[cells.length], way = toWater(cells, level);
+      for (int i = 0; i < cells.length; i++) {
+         Cell c = cells[i];
+         float cut = (c.uncarved - c.height) / unit;
+         if (wet(c) || c.gorge <= 0.0F || cut <= 4.0F || c.ice != 0.0F) {
+            continue;
+         }
+         float much = ease((way[i] - 3.0F) / (WORN - 3.0F)) * ease((cut - 4.0F) / 10.0F) * ease(c.gorge);
+         float shape = (c.uncarved - even[i]) / unit;
+         // (the taller the gentler taken over, and never down to the water)
+         float moved = RELIEF * (float)Math.tanh(shape / RELIEF) * much;
+         float least = level[i] > 0.0F ? level[i] + (0.6F + 0.15F * way[i]) * unit : 0.0F;
+         c.height = Math.max(Math.min(c.height, Math.max(least, 0.0F)), c.height + moved * unit);
+      }
+   }
+
+   /**
+    * The sides of a valley cut below a waterfall are worn as the land round them is: every filter of their climate is run once more, on the land
+    * as it lies with the valley in it. The first time they went over a riverbed's surroundings, which they spare, and the sides stayed as even as
+    * the carving had left them. Only the shapes are taken over, not what the filters raise or sink the land by on the whole.
+    */
+   private void wearSides(Cell[] cells, int x0, int z0, TerrainStack.HeightSource source) {
+      float unit = this.context.levels.unit;
+      float[] much = new float[cells.length], level = new float[cells.length], way = null;
+      boolean any = false;
+      for (int i = 0; i < cells.length; i++) {
+         Cell c = cells[i];
+         if (c.gorge > 0.0F && c.ice == 0.0F && !wet(c)) {
+            if (way == null) {
+               way = toWater(cells, level);
+            }
+            much[i] = ease(1.6F * c.gorge) * ease((way[i] - 1.5F) / 7.0F);
+            any |= much[i] > 0.02F;
+         }
+      }
+      if (!any) {
+         return;
+      }
+      Cell[] again = new Cell[cells.length];
+      for (int i = 0; i < cells.length; i++) {
+         Cell c = again[i] = new Cell();
+         c.copyFrom(cells[i]);
+         c.riverMask = 1.0F;
+         c.erosionMask = false;
+      }
+      Grid grid = new Grid(x0, z0, again);
+      this.stack.apply(grid, source);
+      // what they did on the whole, over a wide stretch, is left out
+      float[] did = new float[cells.length];
+      for (int i = 0; i < cells.length; i++) {
+         did[i] = again[i].height - cells[i].height;
+      }
+      float[] whole = evened(evened(did, WIDE, 1), WIDE, TOTAL);
+      for (int i = 0; i < cells.length; i++) {
+         if (much[i] <= 0.0F) {
+            continue;
+         }
+         Cell c = cells[i];
+         float to = c.height + (did[i] - whole[i]) * much[i];
+         float least = level[i] > 0.0F ? Math.min(c.height, level[i] + (0.5F + 0.12F * way[i]) * unit) : 0.0F;
+         c.height = Math.max(least, Math.min(Math.max(c.height, c.uncarved), to));
+         c.heightErosion += (again[i].heightErosion - c.heightErosion) * much[i];
+         c.sediment += (again[i].sediment - c.sediment) * much[i];
+      }
+   }
+
+   /** Over how many blocks to each side what the filters do to a valley's side on the whole is measured. */
+   private static final int WIDE = 14;
+
+   /** The middle of what lies within so many places to both sides, along (step 1) or down (step TOTAL). */
+   private static float[] evened(float[] of, int reach, int step) {
+      float[] made = new float[of.length];
+      for (int line = 0; line < TOTAL; line++) {
+         int start = step == 1 ? line * TOTAL : line;
+         float sum = 0.0F;
+         int count = 0;
+         for (int k = 0; k < reach; k++) {
+            sum += of[start + k * step];
+            count++;
+         }
+         for (int k = 0; k < TOTAL; k++) {
+            if (k + reach < TOTAL) {
+               sum += of[start + (k + reach) * step];
+               count++;
+            }
+            if (k - reach - 1 >= 0) {
+               sum -= of[start + (k - reach - 1) * step];
+               count--;
+            }
+            made[start + k * step] = sum / count;
+         }
+      }
+      return made;
    }
 
    /** No river is deeper than this (blocks), not even under a fall. */
@@ -1477,12 +1630,108 @@ public final class StackTiles {
          float out = clamp01((BANKS - way[i]) / 4.0F);
          float most = Math.max(c.uncarved, c.height), land = Math.min(most, c.height + (even[i] - c.height) * out);
          float stands = 0.65F * noise(x, z, 19.0F, 5101) + 0.35F * noise(x, z, 7.0F, 5107);
-         float bank = 0.1F + 3.2F * clamp01((stands - 0.3F) / 0.42F) + ease((stands - 0.76F) / 0.1F);
+         float bank = 0.1F + 2.1F * clamp01((stands - 0.36F) / 0.42F) + ease((stands - 0.8F) / 0.1F);
          float wide = 2.5F + 7.0F * noise(x, z, 26.0F, 5113);
-         float water = ((float)Math.floor(level[i] / unit + 0.001F) + bank) * unit;
+         // and never over the land behind it: a bank that did stood along the river as a wall
+         float brink = (float)Math.floor(level[i] / unit + 0.001F);
+         float water = Math.min((brink + bank) * unit, Math.max((brink + 0.1F) * unit, even[i] + 0.8F * unit));
          float rise = ease((way[i] - 1.0F) / wide);
          c.height = Math.min(most, water + (land - water) * rise);
       }
+   }
+
+   /** How far from a waterfall (blocks) its surroundings are cleared of rims, and within how many wholly; how wide (blocks to each side) what stays has to be. */
+   private static final float BY_FALL = BORDER - 1.0F, RIGHT_BY = 8.0F;
+   private static final int BROAD = 4;
+
+   /** How near each place is to a waterfall, 1 to 0 (Cell.fall too), or null where there is none. */
+   private float[] byFalls(Cell[] cells) {
+      float least = 2.5F * this.context.levels.unit;
+      float[] far = new float[cells.length];
+      Arrays.fill(far, 99.0F);
+      boolean any = false;
+      for (int i = 0; i < cells.length; i++) {
+         if (!wet(cells[i]) || cells[i].ice != 0.0F) {
+            continue;
+         }
+         for (int k = 0; k < 2; k++) {
+            int o = k == 0 ? i + 1 : i + TOTAL;
+            if ((k == 0 ? i % TOTAL < TOTAL - 1 : o < cells.length) && wet(cells[o]) && cells[o].ice == 0.0F && Math.abs(cells[i].riverWaterLevel - cells[o].riverWaterLevel) >= least) {
+               far[i] = far[o] = 0.0F;
+               any = true;
+            }
+         }
+      }
+      if (!any) {
+         return null;
+      }
+      for (int pass = 0; pass < 2; pass++) {
+         int step = pass == 0 ? 1 : -1, from = pass == 0 ? 0 : TOTAL - 1;
+         for (int z = from; z >= 0 && z < TOTAL; z += step) {
+            for (int x = from; x >= 0 && x < TOTAL; x += step) {
+               int i = z * TOTAL + x;
+               boolean side = x - step >= 0 && x - step < TOTAL, up = z - step >= 0 && z - step < TOTAL, on = x + step >= 0 && x + step < TOTAL;
+               far[i] = Math.min(far[i], side ? far[i - step] + 1.0F : 99.0F);
+               far[i] = Math.min(far[i], up ? far[i - step * TOTAL] + 1.0F : 99.0F);
+               far[i] = Math.min(far[i], side && up ? far[i - step * TOTAL - step] + 1.4142F : 99.0F);
+               far[i] = Math.min(far[i], on && up ? far[i - step * TOTAL + step] + 1.4142F : 99.0F);
+            }
+         }
+      }
+      for (int i = 0; i < far.length; i++) {
+         far[i] = far[i] >= BY_FALL ? 0.0F : 1.0F - ease((far[i] - RIGHT_BY) / (BY_FALL - RIGHT_BY));
+         cells[i].fall = far[i];
+      }
+      return far;
+   }
+
+   /**
+    * No rim is left standing round a waterfall: the land behind a fall's sides had been carved away, and what stayed at its edge looked built
+    * up. What is narrower than a disc of BROAD blocks goes, down to what is round it; a cliff at the edge of broad land stays. The river
+    * above the fall counts as land.
+    */
+   private void noRims(Cell[] cells, float[] falls) {
+      float[] top = new float[cells.length];
+      for (int i = 0; i < cells.length; i++) {
+         top[i] = wet(cells[i]) ? cells[i].riverWaterLevel : cells[i].height;
+      }
+      float[] broad = round(round(top, falls, BROAD, false), falls, BROAD, true);
+      for (int i = 0; i < cells.length; i++) {
+         Cell c = cells[i];
+         if (falls[i] > 0.0F && !wet(c) && c.ice == 0.0F && broad[i] < c.height) {
+            c.height += (broad[i] - c.height) * falls[i];
+         }
+      }
+   }
+
+   /** The highest or lowest of what lies within so many blocks, at every place near a fall or near one that is. */
+   private static float[] round(float[] of, float[] falls, int reach, boolean highest) {
+      int n = TOTAL;
+      boolean[] by = new boolean[of.length];
+      for (int i = 0; i < of.length; i++) {
+         if (falls[i] > 0.0F) {
+            int x = i % n, z = i / n;
+            for (int oz = Math.max(0, z - reach); oz <= Math.min(n - 1, z + reach); oz++) {
+               Arrays.fill(by, oz * n + Math.max(0, x - reach), oz * n + Math.min(n - 1, x + reach) + 1, true);
+            }
+         }
+      }
+      float[] found = of.clone();
+      for (int i = 0; i < of.length; i++) {
+         if (!by[i]) {
+            continue;
+         }
+         int x = i % n, z = i / n;
+         for (int dz = Math.max(-reach, -z); dz <= Math.min(reach, n - 1 - z); dz++) {
+            for (int dx = Math.max(-reach, -x); dx <= Math.min(reach, n - 1 - x); dx++) {
+               if (dx * dx + dz * dz <= reach * reach + 1) {
+                  float o = of[i + dz * n + dx];
+                  found[i] = highest ? Math.max(found[i], o) : Math.min(found[i], o);
+               }
+            }
+         }
+      }
+      return found;
    }
 
    /** The dry land's heights, each the middle of those round it. */
@@ -1552,7 +1801,7 @@ public final class StackTiles {
     */
    private void keepSides(Cell[] cells, float[] was) {
       float unit = this.context.levels.unit, sea = this.context.levels.water + 0.5F * unit;
-      float[] least = null;
+      float[] least = null, falls = this.context.heightmap.extras().rivers ? this.byFalls(cells) : null;
       for (int z = 1; z < TOTAL - 1; z++) {
          for (int x = 1; x < TOTAL - 1; x++) {
             int i = z * TOTAL + x;
@@ -1577,7 +1826,8 @@ public final class StackTiles {
                   int d2 = dx * dx + dz * dz, ox = x + dx, oz = z + dz;
                   if (d2 <= SIDE * SIDE && ox >= 0 && oz >= 0 && ox < TOTAL && oz < TOTAL) {
                      float d = (float)Math.sqrt(d2) - 1.0F;
-                     least[oz * TOTAL + ox] = Math.max(least[oz * TOTAL + ox], top - (0.4F * d + 0.1F * d * d) * unit);
+                     float steep = falls == null ? 0.0F : 7.0F * falls[oz * TOTAL + ox] * Math.max(0.0F, d - 0.3F);
+                     least[oz * TOTAL + ox] = Math.max(least[oz * TOTAL + ox], top - (0.4F * d + 0.1F * d * d + steep) * unit);
                   }
                }
             }
@@ -1687,6 +1937,11 @@ public final class StackTiles {
 
    /** No ground beside water lies lower than the water holds, but it is never made higher than it was. */
    private void holdBanks(Cell[] cells, float[] was, boolean all) {
+      this.holdBanks(cells, was, all, null);
+   }
+
+   /** The same; beside a waterfall (falls: byFalls) only what the water needs right at its edge. */
+   private void holdBanks(Cell[] cells, float[] was, boolean all, float[] falls) {
       float unit = this.context.levels.unit;
       float sea = this.context.levels.water + 0.5F * unit;
       // the water each is held up by, and how far off that is
@@ -1706,25 +1961,25 @@ public final class StackTiles {
       }
       for (int z = 0; z < TOTAL; z++) {
          for (int x = 0; x < TOTAL; x++) {
-            hold(unit, from, far, x, z, -1, 0, 1.0F);
-            hold(unit, from, far, x, z, 0, -1, 1.0F);
-            hold(unit, from, far, x, z, -1, -1, 1.41421F);
-            hold(unit, from, far, x, z, 1, -1, 1.41421F);
+            hold(unit, from, far, falls, x, z, -1, 0, 1.0F);
+            hold(unit, from, far, falls, x, z, 0, -1, 1.0F);
+            hold(unit, from, far, falls, x, z, -1, -1, 1.41421F);
+            hold(unit, from, far, falls, x, z, 1, -1, 1.41421F);
          }
       }
       for (int z = TOTAL - 1; z >= 0; z--) {
          for (int x = TOTAL - 1; x >= 0; x--) {
-            hold(unit, from, far, x, z, 1, 0, 1.0F);
-            hold(unit, from, far, x, z, 0, 1, 1.0F);
-            hold(unit, from, far, x, z, 1, 1, 1.41421F);
-            hold(unit, from, far, x, z, -1, 1, 1.41421F);
+            hold(unit, from, far, falls, x, z, 1, 0, 1.0F);
+            hold(unit, from, far, falls, x, z, 0, 1, 1.0F);
+            hold(unit, from, far, falls, x, z, 1, 1, 1.41421F);
+            hold(unit, from, far, falls, x, z, -1, 1, 1.41421F);
             int i = z * TOTAL + x;
             Cell c = cells[i];
             if (from[i] <= 0.0F || c.height >= was[i] || c.riverWaterLevel > 0.0F && was[i] < c.riverWaterLevel && (c.terrain.isRiver() || c.terrain.isLake())) {
                continue;
             }
             // (level with the water: a block above it showed as a ring round every lake)
-            float least = Math.min(was[i], ((float)Math.floor(from[i] / unit + 0.001F) + 0.08F - drop(far[i])) * unit);
+            float least = Math.min(was[i], ((float)Math.floor(from[i] / unit + 0.001F) + 0.08F - drop(far[i], falls == null ? 0.0F : falls[i])) * unit);
             if (c.height < least) {
                c.height = least;
             }
@@ -1736,21 +1991,21 @@ public final class StackTiles {
    private static final float HELD = BORDER - 1.0F;
 
    /** How far below the water the ground may lie that far from it (blocks): nothing is held where the next tile could not see the water. */
-   private static float drop(float far) {
-      return FALL * Math.max(0.0F, far - 2.0F) + 3.0F * Math.max(0.0F, far - 9.0F);
+   private static float drop(float far, float fall) {
+      return FALL * Math.max(0.0F, far - 2.0F) + 3.0F * Math.max(0.0F, far - 9.0F) + 7.0F * fall * Math.max(0.0F, far - 1.2F);
    }
 
-   private static void hold(float unit, float[] from, float[] far, int x, int z, int dx, int dz, float d) {
+   private static void hold(float unit, float[] from, float[] far, float[] falls, int x, int z, int dx, int dz, float d) {
       int ox = x + dx, oz = z + dz;
       if (ox < 0 || oz < 0 || ox >= TOTAL || oz >= TOTAL) {
          return;
       }
       int i = z * TOTAL + x, o = oz * TOTAL + ox;
-      float there = far[o] + d;
+      float there = far[o] + d, fall = falls == null ? 0.0F : falls[i];
       if (from[o] <= 0.0F || there >= HELD) {
          return;
       }
-      if (from[i] <= 0.0F || from[o] - drop(there) * unit > from[i] - drop(far[i]) * unit) {
+      if (from[i] <= 0.0F || from[o] - drop(there, fall) * unit > from[i] - drop(far[i], fall) * unit) {
          from[i] = from[o];
          far[i] = there;
       }

@@ -21,6 +21,11 @@ public class IslandBlender implements CellPopulator {
         this.levels = levels;
     }
     
+    /** Whether there may be an island at a place: quick, and true for some of the sea round one too. */
+    public boolean near(float x, float z) {
+        return this.archipelago.near(x, z);
+    }
+
     @Override
     public void apply(Cell cell, float x, float z) {
         // Run base terrain first (ocean/coast)

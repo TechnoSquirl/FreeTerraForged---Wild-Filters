@@ -141,6 +141,11 @@ class MixinMinecraftServer implements WorldgenResourceRevision {
 		}
 	}
 
+	@Inject(at = @At("HEAD"), method = "stopServer")
+	private void freeterraforged$stopSearches(CallbackInfo ci) {
+		etcodehome.freeterraforged.world.worldgen.structure.RingSearch.stop();
+	}
+
 	@Inject(at = @At("TAIL"), method = "tickServer")
 	private void freeterraforged$onTickServer(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
 		WorldgenBenchmarkRunner.onServerTick((MinecraftServer) (Object) this);

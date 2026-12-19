@@ -76,7 +76,7 @@ public class MixinOceanMonumentBuilding implements OceanMonumentBuildingFix {
 		}
 
 		BoundingBox box = ((StructurePiece) (Object) this).getBoundingBox();
-		int targetMinY = ftf$sampleHighestOceanFloor(level, chunkGenerator, box);
+		int targetMinY = Math.min(ftf$sampleHighestOceanFloor(level, chunkGenerator, box), chunkGenerator.getSeaLevel() - OceanMonumentSeaLevel.UNDER);
 		int dy = targetMinY - box.minY();
 		if (dy != 0) {
 			this.ftf$moveBuilding(dy);

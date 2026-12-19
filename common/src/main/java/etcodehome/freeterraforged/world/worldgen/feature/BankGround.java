@@ -79,7 +79,7 @@ final class BankGround {
    }
 
    /** Smooth noise in patches of some eight blocks, 0 to 1 and spread evenly. */
-   private static float patch(int x, int z) {
+   static float patch(int x, int z) {
       float v = 0.7F * RiverBars.noise(x, z, 8.0F, 61) + 0.3F * RiverBars.noise(x, z, 3.0F, 67);
       return Math.clamp((v - 0.2F) / 0.6F, 0.0F, 1.0F);
    }
@@ -94,7 +94,7 @@ final class BankGround {
          ChunkAccess there = level.getChunk(ox >> 4, oz >> 4);
          int from = there.getHeight(Types.OCEAN_FLOOR_WG, ox & 15, oz & 15);
          BlockState ground = there.getBlockState(at.set(ox, from, oz));
-         if (!ground.is(BlockTags.DIRT) && !ground.is(Blocks.PACKED_MUD) && !ground.is(BlockTags.SAND)) {
+         if (!ground.is(BlockTags.DIRT) && !ground.is(Blocks.PACKED_MUD) && !ground.is(BlockTags.SAND) && !ground.is(Blocks.SNOW_BLOCK)) {
             continue;
          }
          Holder<Biome> biome = level.getBiome(at);
@@ -115,7 +115,7 @@ final class BankGround {
    }
 
    /** Rock, of whatever mod: anything solid that is no soil, sand, gravel, clay, mud, snow or ice. */
-   private static boolean bare(BlockState s) {
+   static boolean bare(BlockState s) {
       return s.blocksMotion() && s.getFluidState().isEmpty() && !s.is(BlockTags.DIRT) && !s.is(BlockTags.SAND) && !s.is(BlockTags.ICE) && !s.is(BlockTags.SNOW) && !s.is(Blocks.GRAVEL)
          && !s.is(Blocks.CLAY) && !s.is(Blocks.MUD) && !s.is(Blocks.PACKED_MUD);
    }
@@ -135,17 +135,27 @@ final class BankGround {
    }
 
    private static boolean cliff(GeneratorContext ctx, Cell c, int x, int z) {
-      int here = ctx.levels.scale(c.height);
-      for (int d = 0; d < 4; d++) {
-         Cell o = cell(ctx, x + (d == 0 ? 1 : d == 1 ? -1 : 0), z + (d == 2 ? 1 : d == 3 ? -1 : 0));
-         if (Math.abs(here - Math.max(ctx.levels.scale(o.height), RiverFalls.level(ctx, o))) >= CLIFF) {
-            return true;
-         }
-      }
-      return false;
+      return step(ctx, c, x, z) >= CLIFF;
    }
 
-   private static Cell cell(GeneratorContext ctx, int x, int z) {
+   /**
+    * How steep it is (blocks from one column to the next) across a place, not just to one side of it: level ground at the top of a cliff or at its
+    * foot is level ground, with soil on it. (Any drop beside it made it a cliff, and bare rock lay along the edge of every one.)
+    */
+   static int step(GeneratorContext ctx, Cell c, int x, int z) {
+      int here = ctx.levels.scale(c.height), most = 0;
+      for (int axis = 0; axis < 2; axis++) {
+         int least = Integer.MAX_VALUE;
+         for (int d = -1; d <= 1; d += 2) {
+            Cell o = cell(ctx, x + (axis == 0 ? d : 0), z + (axis == 0 ? 0 : d));
+            least = Math.min(least, Math.abs(here - Math.max(ctx.levels.scale(o.height), RiverFalls.level(ctx, o))));
+         }
+         most = Math.max(most, least);
+      }
+      return most;
+   }
+
+   static Cell cell(GeneratorContext ctx, int x, int z) {
       return ctx.filteredChunkCache.getFilteredChunk(x >> 4, z >> 4)[(z & 15) * 16 + (x & 15)];
    }
 

@@ -1,8 +1,10 @@
 package etcodehome.freeterraforged.mixin;
 
 import java.util.List;
+import java.util.Optional;
 
 import etcodehome.freeterraforged.world.worldgen.structure.OceanMonumentBuildingFix;
+import etcodehome.freeterraforged.world.worldgen.structure.OceanMonumentSeaLevel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -43,12 +45,25 @@ public class MixinOceanMonumentStructure {
 		StructurePiece piece = pieces.getLast();
 		if (piece instanceof OceanMonumentBuildingFix monumentBuilding && !monumentBuilding.ftf$isOceanDepthAdjusted()) {
 			BoundingBox box = piece.getBoundingBox();
-			int targetMinY = ftf$sampleHighestOceanFloor(context, box);
+			int targetMinY = Math.min(ftf$sampleHighestOceanFloor(context, box), context.chunkGenerator().getSeaLevel() - OceanMonumentSeaLevel.UNDER);
 			int dy = targetMinY - box.minY();
 			if (dy != 0) {
 				monumentBuilding.ftf$moveBuilding(dy);
 			}
 			monumentBuilding.ftf$markOceanDepthAdjusted();
+		}
+	}
+
+	/** Where the sea is too shallow to hold one it stood out of the water: none is built there. */
+	@Inject(method = "findGenerationPoint", at = @At("RETURN"), cancellable = true)
+	private void ftf$onlyInDeepWater(Structure.GenerationContext context, CallbackInfoReturnable<Optional<Structure.GenerationStub>> callback) {
+		if (callback.getReturnValue().isEmpty() || !((Object) context.randomState() instanceof FTFRandomState randomState) || !randomState.isTerraForged()) {
+			return;
+		}
+		int x = context.chunkPos().getMinBlockX() - 29, z = context.chunkPos().getMinBlockZ() - 29;
+		int floor = ftf$sampleHighestOceanFloor(context, new BoundingBox(x, 0, z, x + 57, 22, z + 57));
+		if (floor > context.chunkGenerator().getSeaLevel() - OceanMonumentSeaLevel.UNDER + OceanMonumentSeaLevel.SUNK) {
+			callback.setReturnValue(Optional.empty());
 		}
 	}
 

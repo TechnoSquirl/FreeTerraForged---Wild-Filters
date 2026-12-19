@@ -783,6 +783,43 @@ public final class VoronoiRiverCarver {
             }
         }
 
+        // At a waterfall a place belongs to the river above it or to the one below, never to something between the two (that made the
+        // rock behind the water jagged), and the edge between them winds
+        float toEdge = -1.0F, shallow = 0.0F;
+        Cliff cliff = null;
+        if (reach.open != null) {
+            cliff = this.cliff(reach, bestRawSeg, rawX, rawZ);
+            int fall = -1;
+            float down = Falls.STRAYS + 1.0F, across = 0.0F;
+            for (int i = Math.max(1, bestRawSeg - 7); i <= Math.min(n - 1, bestRawSeg + 9); i++) {
+                float length = (float) Math.sqrt(sDx[i] * sDx[i] + sDz[i] * sDz[i]);
+                if (length < 0.05F || length > 1.8F || reach.waterY[i - 1] - reach.waterY[i] < 1.4F * levels.unit) {
+                    continue;
+                }
+                float ox = rawX - 0.5F * (xs[i - 1] + xs[i]), oz = rawZ - 0.5F * (zs[i - 1] + zs[i]);
+                float d = (ox * sDx[i] + oz * sDz[i]) / length;
+                if (Math.abs(d) < Math.abs(down)) {
+                    fall = i;
+                    down = d;
+                    across = (ox * sDz[i] - oz * sDx[i]) / length;
+                }
+            }
+            if (fall > 0 && Math.abs(across) < reach.bedRadius[fall] + 30.0F) {
+                float edge = Falls.edge(rawX, rawZ, across, Math.max(1.0F, reach.bedRadius[fall - 1]), xs[fall], zs[fall]);
+                boolean below = down > edge;
+                toEdge = below ? -1.0F : edge - down;
+                shallow = Falls.lip(xs[fall], zs[fall]);
+                if (below ? bestRawSeg < fall : bestRawSeg >= fall - 1) {
+                    bestRawSeg = fall - 1;
+                    bestRawT = below ? 1.0F : 0.0F;
+                }
+                if (below ? bestSeg < fall : bestSeg >= fall - 1) {
+                    bestSeg = fall - 1;
+                    bestT = below ? 1.0F : 0.0F;
+                }
+            }
+        }
+
         int i0 = bestSeg;
         int i1 = bestSeg + 1;
         int ri0 = (bestRawSeg >= 0) ? bestRawSeg : i0;
@@ -830,10 +867,11 @@ public final class VoronoiRiverCarver {
         float widthMult = 1.0F + det * 0.28F;
         float zone1Radius = Math.max(0.85F, bedRadius * widthMult);
         // Beside a waterfall the valley's side keeps its even slope: it does not step down with the water
-        float[] sideY = reach.valleyY != null ? reach.valleyY : reach.waterY;
         if (reach.valleyY != null && dist > zone1Radius) {
-            float up = NoiseUtil.clamp((dist - zone1Radius + 1.5F) / 7.0F, 0.0F, 1.0F);
-            targetWaterY = lerp(targetWaterY, Math.max(waterLevel, lerp(sideY[ri0], sideY[ri1], bestRawT)), up * up * (3.0F - 2.0F * up));
+            targetWaterY = Math.max(waterLevel, besideFall(reach, ri0, ri1, bestRawT, dist - zone1Radius));
+            if (cliff != null) {
+                targetWaterY = cliff.at(targetWaterY, dist - zone1Radius);
+            }
         }
         float minBankShoulder = lerp(1.8F, 3.8F, streamScale);
         float zone2Radius = zone1Radius + Math.max(minBankShoulder, baseBankW * lerp(0.22F, 0.34F, streamScale));
@@ -896,8 +934,8 @@ public final class VoronoiRiverCarver {
                     float delta = Math.max(0.0F, sDist - dist) * invScale;
                     if (delta > 12.0F) continue;
                     float w = (float) Math.exp(-delta);
-                    float sWy = Math.max(waterLevel, lerp(sideY[i - 1], sideY[i], stSeg));
                     float sBed = lerp(reach.bedRadius[i - 1], reach.bedRadius[i], stSeg);
+                    float sWy = Math.max(waterLevel, reach.valleyY == null ? lerp(reach.waterY[i - 1], reach.waterY[i], stSeg) : besideFall(reach, i - 1, i, stSeg, sDist - Math.max(0.85F, sBed * widthMult)));
                     float sBank = lerp(reach.bankWidth[i - 1], reach.bankWidth[i], stSeg);
                     float sInf = hasVInf ? lerp(reach.vertexInfluence[i - 1], reach.vertexInfluence[i], stSeg) : reach.maxInfluenceRadius;
                     wSum += w;
@@ -908,6 +946,9 @@ public final class VoronoiRiverCarver {
                 }
                 if (wSum > 0.0F) {
                     float blendedWy = wySum / wSum;
+                    if (cliff != null) {
+                        blendedWy = cliff.at(cliff.below ? lerp(blendedWy, Math.min(blendedWy, targetWaterY), cliff.near) : blendedWy, dist - zone1Radius);
+                    }
                     float blendedBed = bedSum / wSum;
                     float blendedBank = bankSum / wSum;
                     float blendedInf = infSum / wSum;
@@ -953,6 +994,17 @@ public final class VoronoiRiverCarver {
         // Update continuous riparian mask (0 at riverbed, 1 outside valley)
         float valleyFrac = NoiseUtil.clamp((dist - zone1Radius) / Math.max(1.0F, zone4Radius - zone1Radius), 0.0F, 1.0F);
         float maskVal = valleyFrac * valleyFrac * (3.0F - 2.0F * valleyFrac);
+        // the sides of a gorge below a fall are the land's, not the river's: the filters of their climate shape them from a few blocks
+        // off the water on, as they do the land above
+        if (reach.open != null && dist > zone1Radius) {
+            float deep = (lerp(reach.valleyY[ri0], reach.valleyY[ri1], bestRawT) - lerp(reach.waterY[ri0], reach.waterY[ri1], bestRawT)) / levels.unit;
+            float off = NoiseUtil.clamp((dist - zone1Radius - 2.0F) / 12.0F, 0.0F, 1.0F);
+            // (coming in with the gorge's own opening and out again at its edge: else it ended on a line straight across the slopes)
+            float wide = GORGE_SIDES * deep + 10.0F, edge = NoiseUtil.clamp((wide - dist + zone1Radius) / (0.5F * wide), 0.0F, 1.0F);
+            float much = NoiseUtil.clamp((deep - 3.0F) / 9.0F, 0.0F, 1.0F) * lerp(reach.open[ri0], reach.open[ri1], bestRawT) * edge * edge * (3.0F - 2.0F * edge);
+            maskVal = lerp(maskVal, Math.max(maskVal, 0.9F * off * off * (3.0F - 2.0F * off)), much);
+            cell.gorge = Math.max(cell.gorge, much);
+        }
         cell.riverMask = Math.min(cell.riverMask, maskVal);
 
         float carvedHeight;
@@ -964,6 +1016,12 @@ public final class VoronoiRiverCarver {
             float profile = 1.0F - rNorm * rNorm;
             float depthVar = 1.0F + det * 0.22F;
             carvedHeight = targetWaterY - bedDepth * depthVar * (0.20F + 0.80F * profile);
+            if (toEdge >= 0.0F && toEdge < Falls.RISES) {
+                // the bed comes up to the lip: the water goes over it one block deep, seldom two
+                float t = Math.max(0.0F, (toEdge - 1.5F) / (Falls.RISES - 1.5F));
+                float lip = ((float) Math.floor(targetWaterY / levels.unit + 0.001F) - shallow + 0.5F) * levels.unit;
+                carvedHeight = Math.max(carvedHeight, lip - 3.5F * t * t * (3.0F - 2.0F * t) * levels.unit);
+            }
             zoneTag = RiverCarverSettings.RiverZone.Riverbed;
         } else if (dist < zone2Radius) {
             // Zone 2: Smooth bank transition from water surface to valley floor
@@ -1054,6 +1112,72 @@ public final class VoronoiRiverCarver {
         }
     }
 
+    /** How far from a waterfall (blocks) the land goes by its cliff, wholly and at all. */
+    private static final float CLIFF_WHOLE = 26.0F, CLIFF = 46.0F;
+
+    /**
+     * The cliff a waterfall comes over, at a place beside the river. It runs out from the lip to both sides, and on from there down the valley: the
+     * river below dug its valley out behind the lip too, and the land there stood beside the water as a nose with the fall running
+     * down it.
+     */
+    private record Cliff(boolean below, float near, float upper, float lower, float past, float unit) {
+        /** What the land goes by (as if it were the water's height) so far out from the river's edge. */
+        float at(float y, float out) {
+            if (out <= 1.0F) {
+                return y;
+            }
+            if (!this.below) {
+                // no river below the fall digs here
+                return Math.max(y, y + (this.upper - y) * this.near);
+            }
+            // rubble at the cliff's foot, none by the water
+            float tall = (this.upper - this.lower) / this.unit, t = NoiseUtil.clamp((out - 3.0F) / 9.0F, 0.0F, 1.0F);
+            float heap = this.lower + (this.upper - this.lower) * Math.max(0.0F, 1.0F - this.past / Math.max(3.0F, 0.5F * tall)) * t * t * (3.0F - 2.0F * t);
+            return Math.max(y, y + (heap - y) * this.near);
+        }
+    }
+
+    /** The cliff of the nearest fall, or null where none is near. */
+    private Cliff cliff(HydrologyGraph.RiverReach reach, int seg, float x, float z) {
+        int n = reach.xs.length;
+        float best = CLIFF;
+        Cliff found = null;
+        for (int i = Math.max(1, seg - 24); i <= Math.min(n - 1, seg + 26); i++) {
+            float dx = reach.segDx[i], dz = reach.segDz[i], length = (float) Math.sqrt(dx * dx + dz * dz), drop = reach.waterY[i - 1] - reach.waterY[i];
+            if (length < 0.05F || length > 1.8F || drop < 4.0F * levels.unit) {
+                continue;
+            }
+            float ox = x - 0.5F * (reach.xs[i - 1] + reach.xs[i]), oz = z - 0.5F * (reach.zs[i - 1] + reach.zs[i]), far = (float) Math.sqrt(ox * ox + oz * oz);
+            if (far >= best) {
+                continue;
+            }
+            best = far;
+            float down = (ox * dx + oz * dz) / length, across = (ox * dz - oz * dx) / length;
+            float past = down - Falls.edge(x, z, across, Math.max(1.0F, reach.bedRadius[i - 1]), reach.xs[i], reach.zs[i]);
+            float t = NoiseUtil.clamp((far - CLIFF_WHOLE) / (CLIFF - CLIFF_WHOLE), 0.0F, 1.0F);
+            // (the cliff turns down the valley further out)
+            past -= 0.012F * across * across;
+            found = new Cliff(past > 0.0F, 1.0F - t * t * (3.0F - 2.0F * t), reach.waterY[i - 1], reach.waterY[i], Math.max(0.0F, past), levels.unit);
+        }
+        return found;
+    }
+
+    /** How far out (blocks) the side of a gorge below a waterfall runs for every block it rises. */
+    private static final float GORGE_SIDES = 3.8F;
+
+    /**
+     * What a valley's side goes by (as if it were the water's height) so far out from the river's edge, where the river has come down
+     * in falls: from the water up to where it would have run without them. Over the more ground the deeper it lies: within seven
+     * blocks whatever the fall, a tall one ran in a slot cut out of the land.
+     */
+    private float besideFall(HydrologyGraph.RiverReach reach, int a, int b, float t, float out) {
+        float water = lerp(reach.waterY[a], reach.waterY[b], t), side = lerp(reach.valleyY[a], reach.valleyY[b], t);
+        float open = reach.open == null ? 0.0F : lerp(reach.open[a], reach.open[b], t);
+        float run = 7.0F + GORGE_SIDES * open * Math.max(0.0F, (side - water) / levels.unit);
+        float up = NoiseUtil.clamp((out + 1.5F) / run, 0.0F, 1.0F), eased = up * up * (3.0F - 2.0F * up);
+        return lerp(water, side, lerp(eased, up, 0.6F * NoiseUtil.clamp((run - 7.0F) / 14.0F, 0.0F, 1.0F)));
+    }
+
     /**
      * How high the ground beside a waterfall has to stay to hold the water above the fall, or 0 where that water is not near. The
      * ground at the lip lies nearest to the pool below, and carved for the pool alone it would leave the river open at that corner.
@@ -1070,8 +1194,8 @@ public final class VoronoiRiverCarver {
             float water = lerp(reach.waterY[i - 1], reach.waterY[i], t);
             float bed = Math.max(0.85F, lerp(reach.bedRadius[i - 1], reach.bedRadius[i], t) * widthMult);
             float away = (float) Math.hypot(x - ax - t * dx, z - az - t * dz) - bed;
-            // level with the water for three blocks, then down at two blocks for each along
-            height = Math.max(height, water + levels.unit * (0.5F - 2.0F * Math.max(0.0F, away - 3.0F)));
+            // level with the water right at its edge only (any further, and the land stood as a wall along the pool below)
+            height = Math.max(height, water + levels.unit * (0.5F - 5.0F * Math.max(0.0F, away - 1.2F)));
         }
         return height;
     }

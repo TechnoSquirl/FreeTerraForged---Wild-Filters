@@ -780,7 +780,8 @@ public final class TerraForgedChunkGenerator extends NoiseBasedChunkGenerator
 		}
 		try (CellSampler.LookupScope scope = land == null || land.filters == null || land.filters.stackTiles() == null
 				? null : CellSampler.pushLookupOverride(land.lookup, land.filters.stackTiles().forStructures(land.lookup))) {
-			super.createStructures(registries, structureState, structureManager, chunk, templates);
+			etcodehome.freeterraforged.world.worldgen.structure.VillageFit.in(structureState, this.getBiomeSource(), land,
+					() -> super.createStructures(registries, structureState, structureManager, chunk, templates));
 			if (scope != null) {
 				offTheIce(chunk, land.filters.stackTiles().forStructures(land.lookup));
 			}

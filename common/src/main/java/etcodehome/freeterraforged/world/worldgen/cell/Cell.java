@@ -46,6 +46,10 @@ public class Cell {
     /** The land's height and erosion before any river was carved into it (Heightmap.applyRivers): a real place's land starts from there. */
     public float uncarved;
     public float uncarvedErosion;
+    /** How much this is the side of a gorge below a waterfall, 0 to 1. */
+    public float gorge;
+    /** How near this is to a waterfall, 0 to 1. */
+    public float fall;
     public float continentDistance;
     public float terrainRegionId;
     public float terrainRegionEdge;
@@ -137,6 +141,8 @@ public class Cell {
         this.waterTable = other.waterTable;
         this.uncarved = other.uncarved;
         this.uncarvedErosion = other.uncarvedErosion;
+        this.gorge = other.gorge;
+        this.fall = other.fall;
         this.flowAngle = other.flowAngle;
         this.hasFlow = other.hasFlow;
         this.globalContinentScale = other.globalContinentScale;

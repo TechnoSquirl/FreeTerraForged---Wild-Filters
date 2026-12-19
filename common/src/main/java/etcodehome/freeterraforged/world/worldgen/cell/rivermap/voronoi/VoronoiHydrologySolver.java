@@ -26,6 +26,8 @@ import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
 public final class VoronoiHydrologySolver {
 
     private static final int SUBDIV = 3;
+    /** Given as the owner, the domain is one island: small, and all its land is looked at closely. */
+    static final long ISLAND = Long.MIN_VALUE + 1L;
     private static final int TARGET_L0_GRID = 112;
     private static final int MIN_L0_SPACING = 96;
     private static final int MAX_L0_SPACING = 216;
@@ -200,7 +202,7 @@ public final class VoronoiHydrologySolver {
         int activeCount0 = 0;
         for (int i = 0; i < n0; i++) {
             if (isOcean0[i] || foreignBuf0[i]) continue;
-            boolean inCorridor = pf0.discharge[i] >= corridorStreamHead0
+            boolean inCorridor = ownerClusterKey == ISLAND || pf0.discharge[i] >= corridorStreamHead0
                     || pf0.isLakeCell[i];
             if (inCorridor) {
                 activeL0[i] = true;
@@ -371,7 +373,7 @@ public final class VoronoiHydrologySolver {
 
         // Calibrate Level-1 river headwater threshold and lake basin size bounds from preset settings
         // (sizeMin / sizeMax are lake radii in blocks -> area = PI * r^2)
-        float streamHeadDischarge1 = (32_000.0F) / drainageDensity;
+        float streamHeadDischarge1 = (ownerClusterKey == ISLAND ? 13_000.0F : 32_000.0F) / drainageDensity;
         float cellArea1 = (float) spacing1 * (float) spacing1;
         float minLakeR = Math.max(40.0F, settings.lakes.sizeMin);
         float maxLakeR = Math.max(minLakeR + 80.0F, settings.lakes.sizeMax);
@@ -531,7 +533,8 @@ public final class VoronoiHydrologySolver {
             }
             float h = Float.isFinite(cell.height) ? cell.height : 0.0F;
             outRawH[i] = h;
-            boolean ocean = (h <= waterLevel);
+            // (an island in the open sea has a plan of its own: IslandRivers)
+            boolean ocean = (h <= waterLevel) || enforceOwnerCluster && cell.controlPoint <= shallowOceanCP && heightmap.extras().rivers;
             outIsOcean[i] = ocean;
 
             if (!ocean && enforceOwnerCluster) {

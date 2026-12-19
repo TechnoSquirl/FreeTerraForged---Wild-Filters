@@ -56,6 +56,7 @@ public final class ChunkPasses {
             }
             if (ctx.preset.filters().extras.rivers && ctx.filteredChunkCache != null) {
                BankGround.place(level, chunk, ctx);
+               ValleyGround.place(level, chunk, ctx);
                RiverBars.place(chunk, ctx);
             }
          }
@@ -81,6 +82,9 @@ public final class ChunkPasses {
             }
             GlacierBlocks.again(level, chunk, ctx);
             if (ctx.preset.filters().extras.rivers) {
+               if (ctx.filteredChunkCache != null) {
+                  ValleyGround.again(level, chunk, ctx);
+               }
                RiverFalls.clear(level, chunk, ctx);
                RiverFalls.place(chunk, ctx);
             }

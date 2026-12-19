@@ -6,6 +6,7 @@ import java.util.Optional;
 import com.mojang.datafixers.util.Either;
 
 import org.spongepowered.asm.mixin.Final;
+import etcodehome.freeterraforged.world.worldgen.structure.VillageFit;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -245,6 +246,8 @@ public class MixinJigsawStructure {
 		RandomSource random = generationContext.random();
 		int maxAttempts = 8;
 		int minRequiredPieces = 2;
+		Structure.GenerationStub best = null;
+		float bestFit = 0.0F;
 
 		for (int attempt = 0; attempt < maxAttempts; attempt++) {
 			int offsetX = (attempt == 0) ? 0 : random.nextIntBetweenInclusive(-32, 32);
@@ -304,12 +307,21 @@ public class MixinJigsawStructure {
 				continue;
 			}
 
-			cir.setReturnValue(Optional.of(new Structure.GenerationStub(stub.position(), Either.right(builder))));
-			cir.cancel();
-			return;
+			// houses that would hang over a slope or lie buried in it are left out; a place where most of them do is no place for a village
+			VillageFit.Fitted fitted = VillageFit.fit(builder, ((FTFRandomState) (Object) generationContext.randomState()).generatorContext());
+			Structure.GenerationStub placed = new Structure.GenerationStub(stub.position(), Either.right(fitted.pieces()));
+			if (fitted.fits() >= 0.85F) {
+				cir.setReturnValue(Optional.of(placed));
+				cir.cancel();
+				return;
+			}
+			if (fitted.fits() > bestFit) {
+				bestFit = fitted.fits();
+				best = placed;
+			}
 		}
 
-		cir.setReturnValue(Optional.empty());
+		cir.setReturnValue(bestFit >= 0.55F ? Optional.of(best) : Optional.empty());
 		cir.cancel();
 	}
 

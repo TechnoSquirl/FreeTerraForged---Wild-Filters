@@ -229,6 +229,7 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
                                         continue;
                                     }
 
+
                                     BlockState finalPlacementState = structuralState;
                                     pos.testAbove.set(targetX, y + 1, targetZ);
                                     BlockState stateAbove = level.getBlockState(pos.testAbove);
@@ -263,6 +264,14 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
                                     }
 
                                     level.setBlock(pos.neighbor, finalPlacementState, 2);
+                                    // (on ground, never in the air: a lid hung over the hole that had been cut into the bank)
+                                    for (int down = y - 1; down >= y - 16; down--) {
+                                        pos.belowNeighbor.set(targetX, down, targetZ);
+                                        if (level.getBlockState(pos.belowNeighbor).blocksMotion()) {
+                                            break;
+                                        }
+                                        level.setBlock(pos.belowNeighbor, structuralState, 2);
+                                    }
                                 }
                             }
                         }

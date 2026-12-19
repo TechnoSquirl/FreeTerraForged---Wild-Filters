@@ -7,6 +7,8 @@ import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
 
 public final class OceanMonumentSeaLevel {
 	private static final int NOT_FTF = Integer.MIN_VALUE;
+	/** How far under the sea level (blocks) a monument's floor is at least: it is 23 tall, and three of water stand over its top. How deep it may be sunk into the sea floor for that. */
+	public static final int UNDER = 26, SUNK = 8;
 
 	private OceanMonumentSeaLevel() {
 	}

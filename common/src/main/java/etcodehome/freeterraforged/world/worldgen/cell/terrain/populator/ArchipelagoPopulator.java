@@ -166,6 +166,11 @@ public class ArchipelagoPopulator implements CellPopulator {
         return densityAlpha * regionAlpha;
     }
 
+    /** Whether a place is on an island or in the shallows round one. */
+    public boolean near(float x, float z) {
+        return this.rawShape(x, z) > 0.02F;
+    }
+
     private float rawShape(float x, float z) {
         float totalDensityMask = this.macroDensityMask(x, z);
         if (totalDensityMask <= 0.001F) {

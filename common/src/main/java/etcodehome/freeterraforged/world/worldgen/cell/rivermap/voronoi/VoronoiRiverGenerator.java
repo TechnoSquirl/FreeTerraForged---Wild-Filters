@@ -143,14 +143,15 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
 
         if (this.heightmap.extras().rivers && !(continent instanceof UpliftContinentGenerator)) {
             int[] box = this.landBox(x, z);
-            if (box == null) {
-                return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
-            }
-            if (shape != null) {
+            if (box != null && shape != null) {
                 shape.prepare(box[0], box[1], box[2], box[3]);
             }
-            HydrologyGraph graph = VoronoiHydrologySolver.solveDomain(
+            HydrologyGraph graph = box == null ? HydrologyGraph.empty(x, z) : VoronoiHydrologySolver.solveDomain(
                     heightmap, settings, worldSeed, box[0], box[1], box[2], box[3], true, PosUtil.pack(x, z));
+            graph = IslandRivers.add(graph, heightmap, settings, worldSeed, x, z, (int) (this.tectonicScale * 1.15F));
+            if (box == null && graph.reaches.length == 0 && graph.lakes.length == 0) {
+                return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
+            }
             VoronoiRiverCarver carver = new VoronoiRiverCarver(graph, heightmap.levels(), settings, worldSeed);
             Flush.levelCarved(heightmap, graph, carver, heightmap.levels());
             return new Rivermap(x, z, carver);

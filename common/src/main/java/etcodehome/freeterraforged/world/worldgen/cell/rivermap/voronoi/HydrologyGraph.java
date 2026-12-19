@@ -166,6 +166,8 @@ public final class HydrologyGraph {
 
         /** The even slope a valley's sides go by where the water itself falls in steps (Falls), or null. */
         public float[] valleyY;
+        /** How far the valley has opened out below a waterfall at each point: 0 at the fall, 1 about half as far down as the fall is tall. Null: no falls. */
+        public float[] open;
 
         public boolean isSecondaryChannel() {
             return distributary || floodplainBraid;
