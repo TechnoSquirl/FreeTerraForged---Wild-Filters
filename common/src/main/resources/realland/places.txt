@@ -1,0 +1,36 @@
+altai	cold_dry	Mongolian Altai
+khangai	cold_dry	Khangai, Mongolia
+steppe	cold_dry	Mongolian steppe
+pamir	cold_dry	Pamir
+ladakh	cold_dry	Ladakh
+brooks	cold_dry	Brooks Range, Alaska
+swiss_alps	cold_wet	Swiss Alps
+southern_alps	cold_wet	Southern Alps, NZ
+alaska_range	cold_wet	Alaska Range
+fjords	cold_wet	Norway fjords
+paine	cold_wet	Torres del Paine
+iceland	cold_wet	Iceland highlands
+grand_canyon	temperate_dry	Grand Canyon
+monument_valley	temperate_dry	Monument Valley
+zion	temperate_dry	Zion
+cappadocia	temperate_dry	Cappadocia
+loess	temperate_dry	Loess Plateau, China
+nevada	temperate_dry	Nevada ranges
+smokies	temperate_wet	Great Smoky Mountains
+zhangjiajie	temperate_wet	Zhangjiajie
+scotland	temperate_wet	Scottish Highlands
+blue_mountains	temperate_wet	Blue Mountains, Australia
+japan_alps	temperate_wet	Japanese Alps
+cascades	temperate_wet	North Cascades
+macdonnell	hot_dry	Australian outback
+kata_tjuta	hot_dry	Kata Tjuta, Australia
+bungle	hot_dry	Bungle Bungles
+hoggar	hot_dry	Hoggar, Sahara
+wadi_rum	hot_dry	Wadi Rum
+fish_river	hot_dry	Fish River Canyon
+papua_volcanoes	hot_wet	Papua volcanoes
+gran_sabana	hot_wet	Gran Sabana tabletops
+kauai	hot_wet	Kauai
+roraima	hot_wet	Roraima tabletops
+new_guinea	hot_wet	New Guinea highlands
+ghats	hot_wet	Western Ghats, India

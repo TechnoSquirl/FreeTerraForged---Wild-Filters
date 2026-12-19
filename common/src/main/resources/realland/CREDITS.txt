@@ -1,0 +1,22 @@
+Elevation data of the real places
+=================================
+
+The .land files named after real places are adapted and modified from the Copernicus DEM GLO-30 Public:
+
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
+by the European Union and ESA; all rights reserved.
+
+Source: Copernicus DEM, https://doi.org/10.5270/ESA-c5d3d65, read from https://registry.opendata.aws/copernicus-dem/
+This notice has to stay with the data. The data does not fall under this project's MIT license, but under the Copernicus licence.
+
+What was changed: square pieces were cut out, resampled, levelled, joined at their edges so that they repeat, and scaled.
+
+The places, by the one-degree tile they were cut from:
+  Cold and dry: altai (49N 88E), khangai (47N 99E), steppe (47N 114E), pamir (38N 73E), ladakh (33N 77E), brooks (68N 150W)
+  Cold and wet: swiss alps (46N 8E), southern alps (44S 170E), alaska range (63N 151W), fjords (61N 7E), paine (51S 73W), iceland (64N 19W)
+  Temperate and dry: grand canyon (36N 113W), monument valley (36N 111W), zion (37N 113W), cappadocia (38N 34E), loess (37N 109E), nevada (39N 117W)
+  Temperate and wet: smokies (35N 84W), zhangjiajie (29N 110E), scotland (57N 6W), blue mountains (34S 150E), japan alps (36N 137E), cascades (48N 122W)
+  Hot and dry: macdonnell (24S 132E), kata tjuta (26S 130E), bungle (18S 128E), hoggar (23N 5E), wadi rum (29N 35E), fish river (28S 17E)
+  Hot and wet: papua volcanoes (6S 143E), gran sabana (5N 61W), kauai (22N 160W), roraima (5N 61W), new guinea (6S 143E), ghats (10N 77E)
+
+The files named made_* are no real places: they were cut from land this generator made itself.
