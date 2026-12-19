@@ -2,6 +2,7 @@
 
 # FreeTerraForged: Wild Filters
 A fork of [FreeTerraForged](https://github.com/ETcodehome/FreeTerraForged) for Minecraft 1.21.1 that adds terrain filters, real mountain shapes, finished rivers and glaciers.
+Please note that this project makes use of AI code due to various QOL and saving me headaches, TYVM. 
 
 <img src="docs/images/mesas.jpg" alt="Mesas and a winding river in a desert" width="800">
 
