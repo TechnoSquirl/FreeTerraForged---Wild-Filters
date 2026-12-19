@@ -1212,6 +1212,7 @@ public final class StackTiles {
          this.holdBanks(cells, was, false);
       }
       this.openStrips(cells);
+      this.joinCorners(cells);
       this.closeSides(cells);
       Grid grid = new Grid(x0, z0, cells);
       float[] before = null;
@@ -1906,6 +1907,46 @@ public final class StackTiles {
    /** Whether at least one whole block of water stands on it. */
    private static boolean covered(Cell c, float unit) {
       return wet(c) && Math.floor(c.riverWaterLevel / unit + 0.001F) > Math.floor(c.height / unit + 0.001F);
+   }
+
+   /**
+    * Where a narrow stream runs across the grid its water met at the blocks' corners only, and was no stream but a row of holes:
+    * the lower one of the two blocks between them is water too.
+    */
+   private void joinCorners(Cell[] cells) {
+      float unit = this.context.levels.unit;
+      List<int[]> open = new ArrayList<>();
+      // (twice: what joins two may meet a third at its corner)
+      for (int pass = 0; pass < 2; pass++) {
+         open.clear();
+         for (int z = 0; z < TOTAL - 1; z++) {
+            for (int x = 0; x < TOTAL - 1; x++) {
+               int i = z * TOTAL + x;
+               boolean a = covered(cells[i], unit), b = covered(cells[i + 1], unit);
+               if (a == b || covered(cells[i + TOTAL], unit) != b || covered(cells[i + TOTAL + 1], unit) != a) {
+                  continue;
+               }
+               int one = a ? i : i + 1, two = a ? i + TOTAL + 1 : i + TOTAL, left = a ? i + 1 : i, right = a ? i + TOTAL : i + TOTAL + 1;
+               if (cells[left].ice != 0.0F || cells[right].ice != 0.0F || cells[one].ice != 0.0F || cells[two].ice != 0.0F) {
+                  continue;
+               }
+               open.add(new int[] {cells[right].height < cells[left].height ? right : left, cells[two].riverWaterLevel < cells[one].riverWaterLevel ? two : one});
+            }
+         }
+         for (int[] o : open) {
+            Cell c = cells[o[0]], from = cells[o[1]];
+            if (covered(c, unit) && c.riverWaterLevel <= from.riverWaterLevel) {
+               continue;
+            }
+            c.height = Math.min(c.height, ((float)Math.floor(from.riverWaterLevel / unit + 0.001F) - 0.92F) * unit);
+            c.riverWaterLevel = from.riverWaterLevel;
+            c.terrain = from.terrain;
+            c.riverZone = from.riverZone;
+            c.riverMask = Math.min(c.riverMask, from.riverMask);
+            c.flowAngle = from.flowAngle;
+            c.hasFlow = from.hasFlow;
+         }
+      }
    }
 
    /** Ground right beside a river or lake is as high as its water's top block: one lower, and the water ran out over it. */

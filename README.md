@@ -33,6 +33,7 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **Rock beds**: tilted layers of rock that suit the climate, in place of the usual strata.
 - **Biome borders**: uneven instead of straight, and salt lakes only on level ground. With Still Life installed, forests also stop at the tree line.
 - **Land fixes**: no deep pits far inland, lakes in low basins, beaches only by the shore, and a spawn on dry land.
+- **Trees on land**: no tree grows in a river or lake, except in wetlands such as mangroves and swamps.
 - **Structures**: village houses that would hang over a slope are left out, pyramids and ruins stay out of villages, and ocean monuments stay under water.
 - **Faster start**: strongholds are looked for in the background, at the same places as before.
 
