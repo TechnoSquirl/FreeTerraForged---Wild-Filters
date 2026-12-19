@@ -46,9 +46,14 @@ public class AdvancedContinentGenerator extends AbstractContinent implements Sim
         bayNoise = Noises.add(bayNoise, 0.9F);
         bayNoise = Noises.frequency(bayNoise, frequency);
         this.bayNoise = bayNoise;
-        this.bays = !context.preset.filters().extras.landFixes ? null : new LostBays(this::rawValue, NoiseUtil.lerp(this.controlPoints.shallowOcean, this.controlPoints.beach, 0.12F), NoiseUtil.lerp(this.controlPoints.coast, this.controlPoints.inland, 0.12F));
+        this.bays = !fillsBays(context.preset.filters().extras) ? null : new LostBays(this::rawValue, NoiseUtil.lerp(this.controlPoints.shallowOcean, this.controlPoints.beach, 0.12F), NoiseUtil.lerp(this.controlPoints.coast, this.controlPoints.inland, 0.12F));
     }
     
+    /** Bays cut off inland are filled for the land's sake and for the rivers': those took them for the sea and ended there. */
+    private static boolean fillsBays(etcodehome.freeterraforged.data.worldgen.preset.settings.FilterSettings.Extras extras) {
+        return extras.landFixes || extras.rivers;
+    }
+
     /** Fills the bays the coast's noise cuts inland, away from any sea. */
     private final LostBays bays;
 

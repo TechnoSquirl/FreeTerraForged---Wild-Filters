@@ -9,6 +9,8 @@ public class FlowSettings {
     public boolean flowParticles;
     public boolean boatFlowDynamics;
     public boolean navigableWaterfalls;
+    /** The current carries swimmers, animals and dropped items too. */
+    public boolean swimmerFlowDynamics = true;
 
     // serialization handlers for codec
     private boolean serializeFlowParticles() { return this.flowParticles; }
@@ -19,7 +21,8 @@ public class FlowSettings {
     public static final Codec<FlowSettings> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.BOOL.fieldOf("flowParticles").orElse(true).forGetter(FlowSettings::serializeFlowParticles),
             Codec.BOOL.fieldOf("boatFlowDynamics").orElse(true).forGetter(FlowSettings::serializeBoatFlowDynamics),
-            Codec.BOOL.fieldOf("navigableWaterfalls").orElse(true).forGetter(FlowSettings::serializeNavigableWaterfalls)
+            Codec.BOOL.fieldOf("navigableWaterfalls").orElse(true).forGetter(FlowSettings::serializeNavigableWaterfalls),
+            Codec.BOOL.optionalFieldOf("swimmerFlowDynamics", true).forGetter(FlowSettings::enableSwimmerFlowDynamics)
     ).apply(instance, FlowSettings::new));
 
     // default constructor
@@ -34,6 +37,11 @@ public class FlowSettings {
         this.navigableWaterfalls = navigableWaterfalls;
     }
 
+    public FlowSettings(boolean flowParticles, boolean boatFlowDynamics, boolean navigableWaterfalls, boolean swimmerFlowDynamics) {
+        this(flowParticles, boatFlowDynamics, navigableWaterfalls);
+        this.swimmerFlowDynamics = swimmerFlowDynamics;
+    }
+
     // explicit default constructor used by presets
     public static FlowSettings makeDefault() {
         return new FlowSettings(true, true, true);
@@ -44,11 +52,13 @@ public class FlowSettings {
         return new FlowSettings(
             this.flowParticles,
             this.boatFlowDynamics,
-            this.navigableWaterfalls
+            this.navigableWaterfalls,
+            this.swimmerFlowDynamics
         );
     }
 
     public boolean enableFlowParticles() { return this.flowParticles; }
     public boolean enableBoatFlowDynamics() { return this.boatFlowDynamics; }
     public boolean enableNavigableWaterfalls() { return this.navigableWaterfalls; }
+    public boolean enableSwimmerFlowDynamics() { return this.swimmerFlowDynamics; }
 }

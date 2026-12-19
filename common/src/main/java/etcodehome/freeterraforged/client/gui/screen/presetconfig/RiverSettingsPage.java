@@ -47,6 +47,7 @@ class RiverSettingsPage extends PresetEditorPage {
 
 	private CycleButton<Boolean> toggleFlowParticles;
 	private CycleButton<Boolean> toggleBoatFlowDynamics;
+	private CycleButton<Boolean> toggleSwimmerFlowDynamics;
 	private CycleButton<Boolean> toggleNavigableWaterfalls;
 	
 	public RiverSettingsPage(PresetConfigScreen screen) {
@@ -72,6 +73,10 @@ class RiverSettingsPage extends PresetEditorPage {
 
 		this.toggleBoatFlowDynamics = PresetWidgets.createToggle(flow.boatFlowDynamics, FTFTranslationKeys.GUI_BUTTON_BOAT_FLOW_DYNAMICS, (button, value) -> {
 			flow.boatFlowDynamics = value;
+		});
+
+		this.toggleSwimmerFlowDynamics = PresetWidgets.createToggle(flow.swimmerFlowDynamics, FTFTranslationKeys.GUI_BUTTON_SWIMMER_FLOW_DYNAMICS, (button, value) -> {
+			flow.swimmerFlowDynamics = value;
 		});
 
 		this.toggleNavigableWaterfalls = PresetWidgets.createToggle(flow.navigableWaterfalls, FTFTranslationKeys.GUI_BUTTON_NAVIGABLE_WATERFALLS, (button, value) -> {
@@ -205,6 +210,7 @@ class RiverSettingsPage extends PresetEditorPage {
 		this.left.addWidget(PresetWidgets.createLabel(FTFTranslationKeys.GUI_LABEL_RIVER_FLOW_DYNAMICS));
 		this.left.addWidget(this.toggleFlowParticles);
 		this.left.addWidget(this.toggleBoatFlowDynamics);
+		this.left.addWidget(this.toggleSwimmerFlowDynamics);
 		this.left.addWidget(this.toggleNavigableWaterfalls);
 
 		this.left.addWidget(PresetWidgets.createLabel(FTFTranslationKeys.GUI_LABEL_RIVER_CHANNELS));

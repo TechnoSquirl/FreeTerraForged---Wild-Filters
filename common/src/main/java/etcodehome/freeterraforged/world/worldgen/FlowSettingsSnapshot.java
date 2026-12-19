@@ -7,16 +7,22 @@ import etcodehome.freeterraforged.data.worldgen.preset.settings.FlowSettings;
 public record FlowSettingsSnapshot(
 	boolean flowParticles,
 	boolean boatFlowDynamics,
-	boolean navigableWaterfalls
+	boolean navigableWaterfalls,
+	boolean swimmerFlowDynamics
 ) {
-	public static final FlowSettingsSnapshot DISABLED = new FlowSettingsSnapshot(false, false, false);
+	public static final FlowSettingsSnapshot DISABLED = new FlowSettingsSnapshot(false, false, false, false);
+
+	public FlowSettingsSnapshot(boolean flowParticles, boolean boatFlowDynamics, boolean navigableWaterfalls) {
+		this(flowParticles, boatFlowDynamics, navigableWaterfalls, false);
+	}
 
 	public static FlowSettingsSnapshot from(FlowSettings settings) {
 		Objects.requireNonNull(settings, "settings");
 		return new FlowSettingsSnapshot(
 			settings.enableFlowParticles(),
 			settings.enableBoatFlowDynamics(),
-			settings.enableNavigableWaterfalls()
+			settings.enableNavigableWaterfalls(),
+			settings.enableSwimmerFlowDynamics()
 		);
 	}
 
@@ -24,7 +30,8 @@ public record FlowSettingsSnapshot(
 		return new FlowSettingsSnapshot(
 			(value & 1) != 0,
 			(value & 2) != 0,
-			(value & 4) != 0
+			(value & 4) != 0,
+			(value & 8) != 0
 		);
 	}
 
@@ -38,6 +45,9 @@ public record FlowSettingsSnapshot(
 		}
 		if (this.navigableWaterfalls) {
 			value |= 4;
+		}
+		if (this.swimmerFlowDynamics) {
+			value |= 8;
 		}
 		return (byte) value;
 	}

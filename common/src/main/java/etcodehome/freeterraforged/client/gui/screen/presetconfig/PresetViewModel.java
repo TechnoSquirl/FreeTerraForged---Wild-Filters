@@ -265,6 +265,7 @@ final class PresetViewModel {
 				case "flowParticles" -> GUI + "button.river.flow.particles";
 				case "boatFlowDynamics" -> GUI + "button.boat.flow.dynamics";
 				case "navigableWaterfalls" -> GUI + "button.boat.navigable.waterfalls";
+				case "swimmerFlowDynamics" -> GUI + "button.swimmer.flow.dynamics";
 				default -> "";
 			});
 		}

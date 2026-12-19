@@ -28,6 +28,7 @@
     "MixinNoiseBasedChunkGenerator",
     "MixinPlanBackedBiomeDecoration",
     "MixinFloatyBoaty",
+    "MixinSwimmer",
     "MixinChunkSerializer",
     "MixinBlock",
     "MixinFlowingFluid",

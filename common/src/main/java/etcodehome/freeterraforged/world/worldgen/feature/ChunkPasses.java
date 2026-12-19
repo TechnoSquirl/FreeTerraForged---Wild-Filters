@@ -76,6 +76,9 @@ public final class ChunkPasses {
             if (ctx.preset.filters().enabled) {
                LandAddons.late(level, chunk, ctx);
             }
+            if (ctx.preset.filters().enabled || ctx.preset.filters().extras.rivers || ctx.preset.filters().glaciers.on) {
+               LoneSnow.clear(chunk);
+            }
             GlacierBlocks.again(level, chunk, ctx);
             if (ctx.preset.filters().extras.rivers) {
                RiverFalls.clear(level, chunk, ctx);

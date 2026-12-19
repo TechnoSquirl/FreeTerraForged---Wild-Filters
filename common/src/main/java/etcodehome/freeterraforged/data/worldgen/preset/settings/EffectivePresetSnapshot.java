@@ -250,6 +250,7 @@ public final class EffectivePresetSnapshot {
 		result.addProperty("flowParticles", settings.flowParticles);
 		result.addProperty("boatFlowDynamics", settings.boatFlowDynamics);
 		result.addProperty("navigableWaterfalls", settings.navigableWaterfalls);
+		result.addProperty("swimmerFlowDynamics", settings.swimmerFlowDynamics);
 		return result;
 	}
 

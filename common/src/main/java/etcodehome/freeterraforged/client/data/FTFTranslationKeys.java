@@ -240,6 +240,7 @@ public final class FTFTranslationKeys {
 	public static final String GUI_BUTTON_FLOW_PARTICLES = resolve("gui.button.river.flow.particles");
 	public static final String GUI_BUTTON_BOAT_FLOW_DYNAMICS = resolve("gui.button.boat.flow.dynamics");
 	public static final String GUI_BUTTON_NAVIGABLE_WATERFALLS = resolve("gui.button.boat.navigable.waterfalls");
+	public static final String GUI_BUTTON_SWIMMER_FLOW_DYNAMICS = resolve("gui.button.swimmer.flow.dynamics");
 	public static final String GUI_LABEL_ISLAND_TRANSITIONS = resolve("gui.label.islandTransitions");
 	public static final String GUI_LABEL_ISLAND_SCALES = resolve("gui.label.islandScales");
 	public static final String GUI_LABEL_ISLAND_CHANCES = resolve("gui.label.islandChances");
