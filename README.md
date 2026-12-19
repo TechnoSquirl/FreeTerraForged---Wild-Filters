@@ -3,6 +3,12 @@
 # FreeTerraForged: Wild Filters
 A fork of [FreeTerraForged](https://github.com/ETcodehome/FreeTerraForged) for Minecraft 1.21.1 that adds terrain filters, real mountain shapes, finished rivers and glaciers.
 
+<img src="docs/images/mesas.jpg" alt="Mesas and a winding river in a desert" width="800">
+
+<img src="docs/images/river.jpg" alt="A stream with waterfalls in an autumn forest" width="397"> <img src="docs/images/glacier.jpg" alt="A valley glacier with its lake and river" width="397">
+
+<sub>Pictures taken with shaders and biome mods, which are not part of this mod.</sub>
+
 # Additional Filters
 This branch adds a set of terrain tools on top of FreeTerraForged. All of it starts switched off: a preset without these settings gives the same land as before. In the preset editor, open **Additional Filters** in the menu on the left.
 
@@ -47,7 +53,9 @@ Two things are called a preset. A **world preset** holds every setting of a worl
 3. Open **Additional Filters** in the menu on the left.
 4. Click the button at the top until it says **Enabled**. If nothing is set yet, this also switches on gullies, rock beds, biome borders and land fixes. You can switch those off in the **World** tab.
 
-The page works from top to bottom:
+The page works from top to bottom. The pictures of the menu in this guide are drawn by the mod's own menu code, so colours and sizes can differ a little in the game.
+
+<img src="docs/images/menu-page.png" alt="The Additional Filters page: switch, climates, ground, filter tabs and the preview" width="800">
 
 | Part | What you choose |
 |---|---|
@@ -60,6 +68,8 @@ The page works from top to bottom:
 The preview is on the right. Its buttons choose the sample land (Map, Mountains, Lowlands, Steep, Flat, Coast), its width (100 to 2000 blocks), height or material colours, the side you look from, before or after, and 3D or flat. With **Changes** on, raised land is orange and lowered land is blue. Drag the Map to look somewhere else.
 
 ### Use a ready-made preset
+<img src="docs/images/menu-presets.png" alt="The list of presets, with Swiss Alps, Norway fjords and Iceland highlands ticked" width="800">
+
 1. Choose a climate and a kind of ground, for example **Cold Wet** and **Mountains**.
 2. Scroll down to **Presets** and open the list.
 3. Rest the mouse on a preset to see it in the preview.
@@ -75,14 +85,22 @@ A ticked preset is used *instead of* the filters above it. For All Land, presets
 1. Choose the climate and the kind of ground.
 2. Open a filter tab, such as **Terrace**, and tick a filter. It starts at half strength, and its settings open.
 3. Click one of the ready-made versions at the top of the settings, or move the sliders.
+
+   <img src="docs/images/menu-filter.png" alt="The Irregular terrace filter opened, with its ready-made versions and sliders" width="740">
+
 4. Add more filters. The **Active** tab lists them in the order they run. There you can move them up or down, pause them or take them out.
 5. Under **Tools**, click **Save as preset**, type a name and click **Save**. The preset is now in the list and already ticked.
+
+   <img src="docs/images/menu-save.png" alt="Three active filters, and Save as preset opened with a name typed in" width="740">
+
 6. Finish with **Done**, so the world preset keeps it.
 
 Your presets are offered in all your world presets. Saving under the same name for the same climate and ground replaces the old one.
 
 ### Three examples to copy
 Leave every setting that is not named here as it is.
+
+<img src="docs/images/examples.png" alt="Desert mesas and Soft green hills, before and after" width="500">
 
 **Desert mesas**: level tops, steep walls and rubble at their feet. Choose **Hot Dry** and **Everywhere**.
 
@@ -100,7 +118,7 @@ Leave every setting that is not named here as it is.
 | Effect | Smooth | Light | 0.5 |
 | Erosion | Soft Flows | Soft with sediment | 0.6 |
 
-**Dune field**: long, curved dunes over smooth ground. Choose **Hot Dry** and **Lowlands**.
+**Dune field**: low, curved dunes over smooth ground. Choose **Hot Dry** and **Lowlands**.
 
 | Tab | Filter | Ready-made version | Strength |
 |---|---|---|---|
@@ -310,6 +328,8 @@ These presets give mountains the shape of a real place. They are scaled to fit a
 
 ### The World tab
 Everything here is for the whole world.
+
+<img src="docs/images/menu-world.png" alt="The World tab with gullies, rock beds, biome borders, land fixes, rivers and glaciers" width="800">
 
 | Setting | What it does |
 |---|---|
