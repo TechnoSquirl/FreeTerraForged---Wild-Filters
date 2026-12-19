@@ -1,24 +1,7 @@
 <meta name="google-site-verification" content="vnlMkKE-A9O0y9RNmKMsYMvDradutfetAfqSfI7bpyw" />
 
-# FreeTerraForged
-A community driven fork of the Legendary ReTerraForged project for modern minecraft providing heavily customizable overworld terrain generation.
-Additional feature contributions are welcomed via forking and raising a merge PR.
-
-### We stand on the shoulders of giants
-- Original project https://github.com/TerraForged/TerraForged
-- Builds on the substantial post v1.19+ work of Racoonman2 in https://github.com/racoonman2/ReTerraForged
-- Finishes the Neoforge port work started by Equalizer32 in https://github.com/equalizer32/NeoTerraForged/tree/1.21.1
-
-### Licensing 
-- Continued under the permissive MIT license as per all historic contributions, with the exception of `Erosion.java` which is licensed under the Mozilla Public License 2.0 (MPL-2.0). See [LICENSE](LICENSE) for details.
-- The elevation data in `common/src/main/resources/realland` is produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. It is not under the MIT license. See [CREDITS](common/src/main/resources/realland/CREDITS.txt).
-
-### Additional Filters: credits
-- Elevation of 36 real places: Copernicus DEM GLO-30, https://doi.org/10.5270/ESA-c5d3d65
-- The way the filters are grouped, and many of their names, follow the terrain tool World Creator. No code or files of it are used, and this project is not connected with it.
-- Works with, but contains nothing of: Still Life, Wythers, Streams Reflowing, Worldgen Accelerator.
-
-***
+# FreeTerraForged: Wild Filters
+A fork of [FreeTerraForged](https://github.com/ETcodehome/FreeTerraForged) for Minecraft 1.21.1 that adds terrain filters, real mountain shapes, finished rivers and glaciers.
 
 # Additional Filters
 This branch adds a set of terrain tools on top of FreeTerraForged. All of it starts switched off: a preset without these settings gives the same land as before. In the preset editor, open **Additional Filters** in the menu on the left.
@@ -28,7 +11,7 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 ### Shape the land
 - **Terrain filters**: 65 of them, such as erosion, terraces, canyons, dunes, cliffs, noise and sediment. Set them for each of six climates or for all land, and only for mountains, lowlands, steep or flat ground. Each has its own strength, size and place in the order.
 - **Presets for each climate**: ready-made looks that you load with one click. Tick several, and each mountain range takes one of them, so one continent has many kinds of mountains.
-- **Real places**: mountain ranges shaped from the real elevation of 36 places, such as the Grand Canyon, the Swiss Alps, Pamir, Zhangjiajie and Iceland. There are 24 made-up lands as well. Elevation data: Copernicus DEM, see the credits below.
+- **Real places**: mountain ranges shaped from the real elevation of 36 places, such as the Grand Canyon, the Swiss Alps, Pamir, Zhangjiajie and Iceland. There are 24 made-up lands as well. Elevation data: Copernicus DEM, see [Credits](#credits).
 - **Live preview**: see a change at once, in 3D or flat, before or after the filters. Rest the mouse on a preset to see it.
 - **World Lab** (NeoForge only): change the filters of a world you already play. Land nobody has been near is made again with them.
 
@@ -47,11 +30,6 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **Commands**: `/ftf info` tells the climate, terrain, biome and preset where you stand, and `/ftf glacier` finds the nearest glacier.
 
 No other mod is needed. A few details, such as icebergs and some themed biomes, only appear with Still Life, its FreeTerraForged bridge or Wythers.
-
-### Credits
-- **Elevation of the real places**: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The data was cut, scaled and levelled to fit the game. [All places and the source](common/src/main/resources/realland/CREDITS.txt)
-- **Filter groups and many filter names**: follow the terrain tool World Creator. None of its code or files are used, and this project is not connected with it.
-- **Everything underneath**: FreeTerraForged, and TerraForged, ReTerraForged and NeoTerraForged before it.
 
 It is played and tested on NeoForge 1.21.1. It also compiles for Fabric, but has not been played there.
 
@@ -383,3 +361,11 @@ Land you have explored stays as it is, and only land nobody has been near is mad
 
 # Bugs
 - Any issues encountered should be raised as Github issues with as much supporting documentation as you can provide, ideally latest.log and screenshots at a minimum.
+
+***
+
+# Credits
+- **Built on** [FreeTerraForged](https://github.com/ETcodehome/FreeTerraForged), and on [TerraForged](https://github.com/TerraForged/TerraForged), [ReTerraForged](https://github.com/racoonman2/ReTerraForged) and [NeoTerraForged](https://github.com/equalizer32/NeoTerraForged/tree/1.21.1) before it.
+- **Elevation of the real places**: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The data was cut, scaled and levelled to fit the game. [Places and source](common/src/main/resources/realland/CREDITS.txt)
+- **Filter groups and many filter names** follow the terrain tool World Creator. None of its code or files are used, and this project is not connected with it.
+- **License**: MIT, except `Erosion.java` (MPL-2.0) and the elevation data (Copernicus licence). See [LICENSE](LICENSE).
