@@ -88,6 +88,10 @@ final class ValleyGround {
          if (c.fall <= 0.0F || c.ice != 0.0F || RiverFalls.level(ctx, c) >= 0) {
             continue;
          }
+         if (c.rock && !flat(ctx, c, x, z)) {
+            bare(level.getChunk(x >> 4, z >> 4), at, x, z, ctx.levels.scale(c.height));
+            continue;
+         }
          int step = BankGround.step(ctx, c, x, z);
          if (step >= SHEER || BankGround.patch(x, z) >= (step <= 1 ? 0.96F : step == 2 ? 0.62F : 0.26F)) {
             continue;
@@ -103,6 +107,42 @@ final class ValleyGround {
          if (put[i] != null) {
             int x = x0 - PAST + i % n, z = z0 - PAST + i / n;
             lay(level.getChunk(x >> 4, z >> 4), at, x, tops[i], z, put[i]);
+         }
+      }
+   }
+
+   /** Whether a rock in a waterfall has a top here that soil could lie on: level with all round it but one side. */
+   private static boolean flat(GeneratorContext ctx, Cell c, int x, int z) {
+      int here = ctx.levels.scale(c.height), off = 0;
+      for (int d = 0; d < 4; d++) {
+         Cell o = BankGround.cell(ctx, x + (d == 0 ? 1 : d == 1 ? -1 : 0), z + (d == 2 ? 1 : d == 3 ? -1 : 0));
+         off += Math.abs(here - ctx.levels.scale(o.height)) > 1 || RiverFalls.level(ctx, o) >= 0 ? 1 : 0;
+      }
+      return off <= 1;
+   }
+
+   /** The water has washed rocks that stand in a waterfall bare: soil and grass on every step of them hung down between the streams. */
+   private static void bare(ChunkAccess chunk, MutableBlockPos at, int x, int z, int height) {
+      int top = ground(chunk, at, x, z, height);
+      if (top == Integer.MIN_VALUE) {
+         return;
+      }
+      BlockState rock = Blocks.STONE.defaultBlockState();
+      for (int y = top; y > top - 16; y--) {
+         BlockState s = chunk.getBlockState(at.set(x, y, z));
+         if (BankGround.bare(s) && !s.hasBlockEntity() && !s.is(BlockTags.TERRACOTTA)) {
+            rock = s;
+            break;
+         }
+      }
+      for (int y = top; y > top - 16 && !BankGround.bare(chunk.getBlockState(at.set(x, y, z))) && chunk.getBlockState(at).blocksMotion(); y--) {
+         chunk.setBlockState(at, rock, false);
+      }
+      for (int y = top + 1; y <= top + 2; y++) {
+         // what grew on it
+         BlockState s = chunk.getBlockState(at.set(x, y, z));
+         if (!s.isAir() && !s.blocksMotion() && s.getFluidState().isEmpty()) {
+            chunk.setBlockState(at, Blocks.AIR.defaultBlockState(), false);
          }
       }
    }

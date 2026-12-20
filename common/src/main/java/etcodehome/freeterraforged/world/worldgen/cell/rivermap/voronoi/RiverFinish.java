@@ -26,7 +26,13 @@ final class RiverFinish {
         Mouths.startOutletsInLakes(heightmap, reaches, lakes, levels);
         // long steep runs become small falls with level water between them
         for (int i = 0; i < reaches.length; i++) {
-            reaches[i] = Falls.step(reaches[i], levels.unit, lakes);
+            reaches[i] = Falls.step(reaches[i], levels.unit, lakes, levels.water / levels.unit);
+        }
+        for (HydrologyGraph.RiverReach r : reaches) {
+            for (int i = 0; !r.isSecondaryChannel() && i < r.bedDepth.length; i++) {
+                // (one of fifty blocks was no deeper than one of fifteen)
+                r.bedDepth[i] = Math.max(r.bedDepth[i], Math.min(6.4F, 0.5F + 0.23F * r.bedRadius[i]) * levels.unit);
+            }
         }
         return reaches;
     }

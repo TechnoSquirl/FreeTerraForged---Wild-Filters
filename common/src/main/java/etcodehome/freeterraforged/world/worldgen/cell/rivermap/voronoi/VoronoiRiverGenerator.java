@@ -129,9 +129,32 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
         return this.plan(x, z, shape);
     }
 
+    private static int plans;
+    private static long since, planned;
+
+    private static synchronized void planning(int more) {
+        long now = System.nanoTime();
+        if (plans > 0) {
+            planned += now - since;
+        }
+        since = now;
+        plans += more;
+    }
+
+    /** For how long (nanoseconds) rivers have been planned so far, anywhere: what waits for them meanwhile is not slow by itself. */
+    public static synchronized long planned() {
+        return planned + (plans > 0 ? System.nanoTime() - since : 0L);
+    }
+
     private Rivermap plan(int x, int z, Heightmap.Shape shape) {
         long started = System.nanoTime();
-        Rivermap map = this.plan0(x, z, shape);
+        planning(1);
+        Rivermap map;
+        try {
+            map = this.plan0(x, z, shape);
+        } finally {
+            planning(-1);
+        }
         if (shape != null) {
             FTFCommon.LOGGER.info("Rivers of the continent at {} {} planned on its real land in {} ms", x, z, (System.nanoTime() - started) / 1000000L);
         }
@@ -149,6 +172,9 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
             HydrologyGraph graph = box == null ? HydrologyGraph.empty(x, z) : VoronoiHydrologySolver.solveDomain(
                     heightmap, settings, worldSeed, box[0], box[1], box[2], box[3], true, PosUtil.pack(x, z));
             graph = IslandRivers.add(graph, heightmap, settings, worldSeed, x, z, (int) (this.tectonicScale * 1.15F));
+            if (shape != null) {
+                graph = TallFalls.add(graph, heightmap, settings, worldSeed, x, z);
+            }
             if (box == null && graph.reaches.length == 0 && graph.lakes.length == 0) {
                 return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
             }

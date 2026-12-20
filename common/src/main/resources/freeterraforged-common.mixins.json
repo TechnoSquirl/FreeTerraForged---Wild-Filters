@@ -32,6 +32,7 @@
     "MixinRingPositions",
     "MixinStructureNeighbours",
     "MixinTreeOnLand",
+    "MixinRunningWater",
     "MixinConcentricRings",
     "MixinChunkSerializer",
     "MixinBlock",

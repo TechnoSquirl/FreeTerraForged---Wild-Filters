@@ -248,6 +248,9 @@ public final class RealLand {
       long key = (long)sx << 32 ^ sz & 0xFFFFFFFFL;
       Square s = this.squares.get(key);
       if (s == null) {
+         // (asked before and not after: a square begun before the climate was known and done after it was kept, and the land of the first places looked
+         // at in a world was another than the rest of their range's)
+         boolean known = this.places.known();
          Laid[] laid = new Laid[WIDE * WIDE];
          boolean any = false;
          for (int i = 0; i < laid.length; i++) {
@@ -278,7 +281,7 @@ public final class RealLand {
          if (this.squares.size() > 4096) {
             this.squares.clear();
          }
-         if (this.places.known()) {
+         if (known) {
             this.squares.put(key, s);
          } else {
             this.all.clear();

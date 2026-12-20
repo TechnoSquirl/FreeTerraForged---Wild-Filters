@@ -26,7 +26,8 @@ final class RiverBoulders {
    private RiverBoulders() {
    }
 
-   private record Boulder(float x, float z, float half, float top) {
+   /** Its middle, half how wide it is at its foot, where that lies and how high it stands over it. */
+   private record Boulder(float x, float z, float half, float foot, float high) {
    }
 
    /** The least room between two boulders (blocks): they lie apart, and the water runs between them. */
@@ -55,7 +56,8 @@ final class RiverBoulders {
                if (b != null) {
                   float dx = x + 0.5F - b.x, dz = z + 0.5F - b.z, d = (dx * dx + dz * dz) / (b.half * b.half);
                   if (d < 0.8F + 0.4F * hash(x, z, 6)) {
-                     top = Math.max(top, b.top - 0.9F * b.half * d);
+                     // (a dome: straight up from the bed to over the water, those in deep lakes were posts)
+                     top = Math.max(top, b.foot + b.high * (float)Math.sqrt(Math.max(0.0F, 1.0F - 0.92F * d)));
                   }
                }
             }
@@ -160,11 +162,21 @@ final class RiverBoulders {
       }
       float chance = hash(sx, sz, 4 + 20 * size), most = Math.min(0.17F * wide, 1.0F + 0.35F * fall + 0.05F * wide);
       float half = Math.max(0.75F, most * (0.45F + 0.55F * chance));
+      float foot = ctx.levels.scale(BankGround.cell(ctx, cx, cz).height), deep = here - foot, high = deep + 0.6F + Math.min(0.9F * half, 3.5F) * (0.5F + 0.5F * hash(sx, sz, 5 + 20 * size));
+      // one that stands out of the water is wide enough for its height; where there is no room for that it stays under it
+      float need = 0.62F * high;
+      // (in wide water one in three is as large as that takes)
+      if (need > (chance > 0.66F ? 2.2F : 1.35F) * Math.max(half, most) || bank < Math.max(half, need) + 1.5F) {
+         half = Math.max(half, 1.2F);
+         high = Math.min(1.25F * half, deep - 1.3F);
+      } else {
+         half = Math.max(half, need);
+      }
       // (the water passes between it and the bank, or it does not lie there)
-      if (bank < half + 1.5F) {
+      if (high < 0.9F || bank < half + 1.5F) {
          return null;
       }
-      return new Boulder(x, z, half, here + 0.3F + Math.min(0.9F * half, 3.5F) * (0.5F + 0.5F * hash(sx, sz, 5 + 20 * size)));
+      return new Boulder(x, z, half, foot + 0.4F, high);
    }
 
    /** How many steps the river goes on that way. */

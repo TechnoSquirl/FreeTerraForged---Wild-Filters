@@ -25,6 +25,7 @@ import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.MountainRanges;
 import etcodehome.freeterraforged.world.worldgen.noise.NoiseUtil;
+import etcodehome.freeterraforged.world.worldgen.cell.rivermap.voronoi.VoronoiRiverGenerator;
 
 /**
  * A stack of terrain filters, run in a fixed order before the general droplet erosion. Every filter works on the tile's
@@ -411,7 +412,7 @@ public final class TerrainStack {
 
    /** sparing: leaves the land as it is, without the last touches, where no filter acts at all. */
    public void apply(Filterable map, HeightSource source, boolean sparing) {
-      long started = System.nanoTime();
+      long started = System.nanoTime(), planned = VoronoiRiverGenerator.planned();
       if (!this.kinds.isEmpty()) {
          Cell[] cells = map.getBacking();
          int n = map.getBlockSize().total();
@@ -448,6 +449,7 @@ public final class TerrainStack {
          }
 
          w.started = started;
+         w.planned = planned;
          float[] present = this.present(w);
          boolean coarse = false;
 
@@ -496,12 +498,13 @@ public final class TerrainStack {
             w.salt = kind.ordinal() * 7919 + 13;
             this.mask(w, e, this.groups.get(k));
             long tp0 = PROFILE != null ? System.nanoTime() : 0L;
-            if (System.nanoTime() - started > TILE_BUDGET) {
+            if (System.nanoTime() - started - (VoronoiRiverGenerator.planned() - planned) > TILE_BUDGET) {
                slowTile(w, kind.id() + " L5", System.nanoTime() - started);
                break;
             }
 
             w.started = started;
+            w.planned = planned;
             runEntry(kind, w, e);
             if (PROFILE != null) PROFILE.merge(kind.id() + " L5", System.nanoTime() - tp0, Long::sum);
          }
@@ -691,12 +694,13 @@ public final class TerrainStack {
             System.arraycopy(c.land, 0, c.mask, 0, size);
             System.arraycopy(c.h, 0, c.before, 0, size);
             long tp0 = PROFILE != null ? System.nanoTime() : 0L;
-            if (System.nanoTime() - w.started > TILE_BUDGET) {
+            if (System.nanoTime() - w.started - (VoronoiRiverGenerator.planned() - w.planned) > TILE_BUDGET) {
                slowTile(w, kind.id() + " L" + (5 - level), System.nanoTime() - w.started);
                break;
             }
 
             c.started = w.started;
+            c.planned = w.planned;
             runEntry(kind, c, e);
             if (PROFILE != null) PROFILE.merge(kind.id() + " L" + (5 - level), System.nanoTime() - tp0, Long::sum);
 
@@ -2069,6 +2073,8 @@ public final class TerrainStack {
       Kind kind;
       /** When the filters started on this tile (System.nanoTime), for its time budget. */
       long started;
+      /** For how long rivers had been planned by then (VoronoiRiverGenerator.planned): waiting for them is no slowness of the filters. */
+      long planned;
       /** The raw land under the tile on the full-resolution water grid, kept for the tile's other erosion filters. */
       float[] flowRaw;
       int flowRawX;

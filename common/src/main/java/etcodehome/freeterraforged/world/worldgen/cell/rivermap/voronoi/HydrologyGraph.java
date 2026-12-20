@@ -168,6 +168,16 @@ public final class HydrologyGraph {
         public float[] valleyY;
         /** How far the valley has opened out below a waterfall at each point: 0 at the fall, 1 about half as far down as the fall is tall. Null: no falls. */
         public float[] open;
+        /** At the point below each waterfall's edge half the width (blocks) of the rock that divides it, or 0; null where none does. */
+        public float[] rock;
+        /** How far (blocks) that rock reaches up the river. */
+        public float[] rockLong;
+        /** How far (blocks) the streams run on apart below it, round a long island; null where none do. */
+        public float[] rockTail;
+        /** How far (blocks) a waterfall's edge is worn back up the river in its middle, at the point below the edge: a horseshoe; null where none is. */
+        public float[] shoe;
+        /** The bowl a tall waterfall of this stream has worn into its cliff, or null. */
+        TallFalls.Bowl bowl;
 
         public boolean isSecondaryChannel() {
             return distributary || floodplainBraid;

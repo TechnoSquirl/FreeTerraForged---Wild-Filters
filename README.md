@@ -24,6 +24,7 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 
 ### Water and ice
 - **Finished rivers**: shallow beds, natural banks, side rivers that join facing downstream, and rivers that grow wider on their way. Steep slopes become waterfalls with pools and boulders below them: the steeper the slope, the taller the fall, up to about 30 blocks. The valley below a fall takes the shape and the ground of the land round it.
+- **Kinds of waterfalls**: some falls are divided by rock into two or three streams, which may go over one after the other and may run on round a long island before they meet, and wider rivers may be worn back to a horseshoe, as at Niagara. Very rarely a thin stream drops over a great cliff in one fall of 50 blocks and more, as at Angel Falls. Most falls tip over their edge in a few growing steps and run out over ledges at the foot. The higher the mountains, the taller the falls. Rocks lie at the foot of the great ones, and wet stone by rivers and falls is mossy here and there, most of all in rainforest.
 - **Islands**: islands of about 300 blocks and more have streams of their own, and lakes where the land holds the water.
 - **River current**: FreeTerraForged's rivers already move boats. Now they carry players, animals and dropped items too. You can switch it off with **Flow Pushes Swimmers** on the River page.
 - **Glaciers**: valley glaciers on the highest mountains and in arctic cold, with crevasses, ice tunnels, streams on the ice, and a lake and river where they end. Choose how many, how far down and how thick.
@@ -39,7 +40,7 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 
 ### For mod and pack makers
 - **Land add-ons**: another mod can add its own land, biomes and rock through `LandAddon`.
-- **Commands**: `/ftf info` tells the climate, terrain, biome and preset where you stand, and `/ftf glacier` finds the nearest glacier.
+- **Commands**: `/ftf info` tells the climate, terrain, biome and preset where you stand, and `/ftf glacier` finds the nearest glacier. `/ftf waterfall` finds the nearest waterfall, `/ftf waterfall tall` one over a great cliff, `/ftf waterfall split` a divided one, and `/ftf waterfall horseshoe` a horseshoe. A land add-on with a name gets a command too. Ask again and each goes on to the next one.
 
 No other mod is needed. A few details, such as icebergs and some themed biomes, only appear with Still Life, its FreeTerraForged bridge or Wythers.
 

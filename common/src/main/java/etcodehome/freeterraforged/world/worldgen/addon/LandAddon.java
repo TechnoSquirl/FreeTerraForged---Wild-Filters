@@ -43,6 +43,18 @@ public interface LandAddon {
       default Holder<Biome> biome(GeneratorContext context, Holder<Biome>[] mine, int quartX, int quartZ, Holder<Biome> given) {
          return given;
       }
+
+      /** The nearest place to one where its land is (x, y, z to stand at), or null where there is none far and wide; may take a while. */
+      @Nullable
+      default int[] nearest(int x, int z) {
+         return null;
+      }
+
+      /** The same, passing over the places that were given before ({x, y, z} each); without more to it, the nearest one whatever was given. */
+      @Nullable
+      default int[] nearest(int x, int z, List<int[]> given) {
+         return this.nearest(x, z);
+      }
    }
 
    /** One column's rock. */
@@ -87,6 +99,11 @@ public interface LandAddon {
 
    /** On a chunk's blocks once every feature is. */
    default void late(WorldGenLevel level, ChunkAccess chunk, GeneratorContext context) {
+   }
+
+   /** What its land is called, in one word: /ftf and that word find the nearest of it. Empty: it is not looked for. */
+   default String name() {
+      return "";
    }
 
    /** What /ftf info says of a spot; empty: nothing. */

@@ -174,7 +174,10 @@ public class FTFCommands {
 				.then(PreviewCommand.build())
 				.then(InfoCommand.build())
 				.then(InfoCommand.glacier())
+				.then(InfoCommand.waterfall())
         );
+        // (the land of add-ons, as /ftf karst)
+        InfoCommand.lands().forEach(land -> dispatcher.register(Commands.literal("ftf").requires(s -> s.hasPermission(2)).then(land)));
     }
 
     private static void sendPerfReport(CommandSourceStack source, String title) {

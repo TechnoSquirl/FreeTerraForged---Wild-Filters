@@ -87,6 +87,10 @@ public final class ChunkPasses {
                }
                RiverFalls.clear(level, chunk, ctx);
                RiverFalls.place(chunk, ctx);
+               if (ctx.filteredChunkCache != null && !TestPlots.on(ctx)) {
+                  FallRocks.place(chunk, ctx);
+                  MossyStone.place(level, chunk, ctx);
+               }
             }
             ThemeGround.late(chunk, ctx);
          }

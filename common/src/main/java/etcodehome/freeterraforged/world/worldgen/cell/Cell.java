@@ -48,6 +48,8 @@ public class Cell {
     public float uncarvedErosion;
     /** How much this is the side of a gorge below a waterfall, 0 to 1. */
     public float gorge;
+    /** By a waterfall, land that stays as it is carved: the rock that divides it, and the bowl a tall one has worn. */
+    public boolean rock;
     /** How near this is to a waterfall, 0 to 1. */
     public float fall;
     public float continentDistance;
@@ -142,6 +144,7 @@ public class Cell {
         this.uncarved = other.uncarved;
         this.uncarvedErosion = other.uncarvedErosion;
         this.gorge = other.gorge;
+        this.rock = other.rock;
         this.fall = other.fall;
         this.flowAngle = other.flowAngle;
         this.hasFlow = other.hasFlow;

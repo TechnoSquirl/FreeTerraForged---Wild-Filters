@@ -39,6 +39,13 @@ public final class LandAddons {
       return all.stream().map(addon -> addon.open(land)).toList();
    }
 
+   /** An add-on's own among the lands of a world (in the order they were registered), or null. */
+   @Nullable
+   public static LandAddon.World world(LandAddon addon, List<LandAddon.World> worlds) {
+      int at = all.indexOf(addon);
+      return at >= 0 && at < worlds.size() ? worlds.get(at) : null;
+   }
+
    public static List<String> biomes() {
       return all.stream().flatMap(addon -> addon.biomes().stream()).toList();
    }

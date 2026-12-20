@@ -80,6 +80,10 @@ public final class Flush {
             if (since < 4.0F && r.waterY[i - 1] - r.waterY[i + 1] < levels.unit || r.waterY[i] <= levels.water + 2.0F * levels.unit) {
                 continue;
             }
+            if (r.bowl != null && Math.hypot(r.xs[i] - r.bowl.x(), r.zs[i] - r.bowl.z()) < r.bowl.reach()) {
+                // (the cliff of a tall fall is no bank that gave way)
+                continue;
+            }
             since = 0.0F;
             float dx = r.xs[i + 1] - r.xs[i - 1], dz = r.zs[i + 1] - r.zs[i - 1], len = (float) Math.hypot(dx, dz) + 1.0E-3F;
             for (int side = -1; side <= 1; side += 2) {
@@ -88,7 +92,7 @@ public final class Flush {
                     cell.reset();
                     Ground.terrain(heightmap, cell, x, z);
                     carver.apply(cell, x, z);
-                    if (cell.terrain.isRiver() || cell.terrain.isLake() || cell.terrain.isWetland()) {
+                    if (cell.terrain.isRiver() || cell.terrain.isLake() || cell.terrain.isWetland() || cell.rock) {
                         continue;
                     }
                     if (r.waterY[i] > cell.height + 2.0F * levels.unit) {
