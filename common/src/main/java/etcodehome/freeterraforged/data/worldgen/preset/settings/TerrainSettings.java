@@ -90,7 +90,7 @@ public class TerrainSettings {
     }
     
     /** All in blocks, but for open: the share of borders without a wall. */
-    public record Zones(float size, float wallWidth, float wallHeight, float passWidth, float open, boolean fantasy) {
+    public record Zones(float size, float wallWidth, float wallHeight, float passWidth, float open, boolean fantasy, String set) {
     	public static final Codec<Zones> CODEC = RecordCodecBuilder.create(instance -> instance.group(
     		Codec.floatRange(500.0F, 20000.0F).fieldOf("size").forGetter(Zones::size),
     		Codec.floatRange(50.0F, 5000.0F).fieldOf("wallWidth").forGetter(Zones::wallWidth),
@@ -98,7 +98,9 @@ public class TerrainSettings {
     		Codec.floatRange(20.0F, 2000.0F).fieldOf("passWidth").forGetter(Zones::passWidth),
     		Codec.floatRange(0.0F, 1.0F).fieldOf("open").forGetter(Zones::open),
     		// some zones out of a story (Themes)
-    		Codec.BOOL.optionalFieldOf("fantasy", false).forGetter(Zones::fantasy)
+    		Codec.BOOL.optionalFieldOf("fantasy", false).forGetter(Zones::fantasy),
+    		// which ones: "" the first three, "moods" the gloomy wood, the elder wood, the golden vale and the glowing marsh
+    		Codec.STRING.optionalFieldOf("set", "").forGetter(Zones::set)
     	).apply(instance, Zones::new));
     }
 

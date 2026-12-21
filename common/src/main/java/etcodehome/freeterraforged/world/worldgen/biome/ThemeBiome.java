@@ -9,6 +9,7 @@ import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Themes;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.biome.Biome;
 
 /**
@@ -16,11 +17,15 @@ import net.minecraft.world.level.biome.Biome;
  * are asked for all over the world. Water, shores and caves keep theirs.
  */
 public final class ThemeBiome {
-   private static final int WISTERIA = 0, CHERRY = 1, SUGI = 2, CARNATION = 3, CLIFFS = 4, SCORCHED = 5, CINDERS = 6, STRATIFIED = 7, PEAKS = 8, DUNES = 9, FLOWERS = 10;
+   private static final int WISTERIA = 0, CHERRY = 1, SUGI = 2, CARNATION = 3, CLIFFS = 4, SCORCHED = 5, CINDERS = 6, STRATIFIED = 7, PEAKS = 8, DUNES = 9, FLOWERS = 10, GLOOM = 11, ELDER = 12, GOLD = 13, GLOWCAP = 14, HILL = 15, PARTS = 16;
    /** (In this order by the numbers above; where one is not installed the land keeps its own biome.) */
    public static final String[] IDS = {
       // (only biomes the world has already: any other could put the features of all biomes out of order)
-      "wythers:flower_forest", "wythers:cherry_grove", "still_life:temperate_mixed_forest", "still_life:montane_meadows", "wythers:cherry_grove", "still_life:scorched_taiga", "still_life:barren_peaks", "still_life:painted_basin", "still_life:painted_peaks", "still_life:arid_desert", "still_life:blooming_desert"
+      "wythers:flower_forest", "wythers:cherry_grove", "still_life:temperate_mixed_forest", "still_life:montane_meadows", "wythers:cherry_grove", "still_life:scorched_taiga", "still_life:barren_peaks", "still_life:painted_basin", "still_life:painted_peaks", "still_life:arid_desert", "still_life:blooming_desert",
+      // (the moods' own, from the Still Life add-on)
+      "still_life_wythers:gloomwood", "still_life_wythers:violet_elderwood", "still_life_wythers:goldleaf_vale", "still_life_wythers:glowcap_marsh", "still_life_wythers:gloomwood_hill",
+      // (from PARTS on: the open land and the grove in each of the four, in their order)
+      "still_life_wythers:gloomwood_hollow", "still_life_wythers:blackthorn_thicket", "still_life_wythers:violet_glade", "still_life_wythers:moonlit_grove", "still_life_wythers:goldleaf_meadow", "still_life_wythers:crimson_grove", "still_life_wythers:glowcap_fen", "still_life_wythers:glowcap_hollow"
    };
 
    private static final Map<Holder<Biome>, Boolean> BELOW = new ConcurrentHashMap<>();
@@ -55,7 +60,9 @@ public final class ThemeBiome {
 
    public static Holder<Biome> limit(GeneratorContext ctx, Holder<Biome>[] table, int quartX, int quartZ, Holder<Biome> biome) {
       Themes themes = table == null ? null : themes(ctx);
-      if (themes == null || BiomeDither.water(biome) || below(biome)) {
+      boolean water = BiomeDither.water(biome);
+      // (pools in the glowing marsh lie as low as the sea: a beach is not what is wanted there)
+      if (themes == null || water && !(themes.moods() && biome.is(BiomeTags.IS_BEACH)) || below(biome)) {
          return biome;
       }
       int x = QuartPos.toBlock(quartX) + 2, z = QuartPos.toBlock(quartZ) + 2;
@@ -71,7 +78,12 @@ public final class ThemeBiome {
          last.key = key;
          last.kind = kind;
       }
-      return last.kind < 0 || table[last.kind] == null ? biome : table[last.kind];
+      if (last.kind < 0 || water && last.kind != GLOWCAP && last.kind < PARTS + 6) {
+         return biome;
+      }
+      Holder<Biome> own = table[last.kind];
+      // (an add-on that knows only the four woods)
+      return own != null ? own : last.kind >= PARTS && table[GLOOM + (last.kind - PARTS) / 2] != null ? table[GLOOM + (last.kind - PARTS) / 2] : biome;
    }
 
    /** Which of the biomes lies at a place, or -1. */
@@ -96,8 +108,22 @@ public final class ThemeBiome {
             return themes.far(zone, x, z) > themes.foot(zone) * (0.74F + 0.2F * n) && n > -0.1F ? SCORCHED : CINDERS;
          case Themes.RED:
             return themes.dunes(zone, x, z) > 0.5F ? n > 0.1F ? FLOWERS : DUNES : themes.land(zone, x, z) > 75.0F ? PEAKS : STRATIFIED;
+         case Themes.GLOOM:
+            // (the hill under the dead tree is bare)
+            return themes.far(zone, x, z) < Themes.KNOLL * (0.66F + 0.16F * n) ? HILL : part(zone, x, z, GLOOM);
+         case Themes.ELDER:
+            return part(zone, x, z, ELDER);
+         case Themes.GOLD:
+            return part(zone, x, z, GOLD);
+         case Themes.GLOWCAP:
+            return part(zone, x, z, GLOWCAP);
          default:
             return -1;
       }
+   }
+
+   private static int part(Themes.Zone zone, int x, int z, int wood) {
+      int part = Themes.part(zone, x, z);
+      return part == Themes.WOOD ? wood : PARTS + 2 * (wood - GLOOM) + part - 1;
    }
 }

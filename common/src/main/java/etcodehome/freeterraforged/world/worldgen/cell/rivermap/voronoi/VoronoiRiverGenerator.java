@@ -179,6 +179,7 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
                 return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
             }
             VoronoiRiverCarver carver = new VoronoiRiverCarver(graph, heightmap.levels(), settings, worldSeed);
+            carver.runsOut = true;
             Flush.levelCarved(heightmap, graph, carver, heightmap.levels());
             return new Rivermap(x, z, carver);
         }

@@ -11,7 +11,7 @@ import etcodehome.freeterraforged.world.worldgen.cell.terrain.region.ZoneMap;
  * The land takes the place of a real place's (RealLand), so rivers are planned on it and carved through it like any other.
  */
 public final class Themes {
-   public static final int NONE = 0, BLOSSOM = 1, ASHEN = 2, RED = 3;
+   public static final int NONE = 0, BLOSSOM = 1, ASHEN = 2, RED = 3, GLOOM = 4, ELDER = 5, GOLD = 6, GLOWCAP = 7;
 
    /** The climate's temperature, 0 to 1, or NaN while it is not known. */
    public interface Warmth {
@@ -29,6 +29,7 @@ public final class Themes {
    private final Warmth warmth;
    private final int seed;
    private final float unit, sea, size;
+   private final boolean moods;
    private final ConcurrentHashMap<Long, Zone> known = new ConcurrentHashMap<>();
 
    public Themes(ZoneMap zones, Warmth warmth, int seed, float unit, float water) {
@@ -38,6 +39,12 @@ public final class Themes {
       this.unit = unit;
       this.sea = water / unit;
       this.size = zones.zones().size();
+      this.moods = "moods".equals(zones.zones().set());
+   }
+
+   /** Whether these are the four moods (Zones.set), not the first three themes. */
+   public boolean moods() {
+      return this.moods;
    }
 
    public void clear() {
@@ -69,6 +76,15 @@ public final class Themes {
       if (Float.isNaN(t)) {
          return NONE;
       }
+      if (this.moods) {
+         // (a thing to come upon: most zones are the country as it is)
+         if (hash(i, j, this.seed + 17) > RARE) {
+            return NONE;
+         }
+         // (by fifths, so that no two alike touch, not even at a corner)
+         int of = Math.floorMod(i + 2 * j + (int)(hash(5, 9, this.seed) * 4096.0F), 5);
+         return t > 0.66F ? NONE : of == 0 ? t > 0.30F ? GLOOM : NONE : of == 1 ? t > 0.36F ? ELDER : NONE : of == 2 ? t > 0.32F ? GOLD : NONE : of == 3 && t > 0.40F ? GLOWCAP : NONE;
+      }
       // (by sevenths: two zones of one theme never lie side by side)
       int part = Math.floorMod(i + 3 * j + (int)(hash(5, 9, this.seed) * 4096.0F), 7);
       if (part == 0 || part == 2) {
@@ -76,6 +92,22 @@ public final class Themes {
          return t > 0.66F ? RED : t > 0.47F ? BLOSSOM : NONE;
       }
       return part == 4 && t > 0.45F ? ASHEN : NONE;
+   }
+
+   /** The parts of a mood's land: the wood it is named for, open land in it, and a grove of another kind. */
+   public static final int WOOD = 0, OPEN = 1, GROVE = 2;
+   /** How many zones may be a mood's, of all (one in five of these is not). */
+   private static final float RARE = 0.36F;
+
+   /**
+    * Which part a place lies in. Open land and groves are a few hundred blocks across at most, with ragged edges, and have
+    * a strip of the wood between them.
+    */
+   public static int part(Zone zone, float x, float z) {
+      float n = 0.8F * noise(x / 330.0F, z / 330.0F, zone.salt + 210) + 0.5F * noise(x / 135.0F, z / 135.0F, zone.salt + 213) + 0.2F * noise(x / 46.0F, z / 46.0F, zone.salt + 211) + 0.1F * noise(x / 13.0F, z / 13.0F, zone.salt + 212);
+      // (the elder wood is mostly glade: its own wood and its groves are smaller)
+      boolean elder = zone.kind == ELDER;
+      return n > (elder ? -0.06F : 0.17F) ? OPEN : n < (elder ? -0.30F : -0.19F) ? GROVE : WOOD;
    }
 
    /** Whether the climate is known, and with it which zone has which theme. */
@@ -102,7 +134,9 @@ public final class Themes {
 
    /** How far (0 to 1) erosion and the filters keep their hands off a place: cliffs and terraces stay sharp. */
    public float hold(Cell cell) {
-      return this.zone(cell).kind == NONE ? 0.0F : 0.9F * smooth(cell.zoneInner / 0.6F);
+      int kind = this.zone(cell).kind;
+      // (woods are left to the weather more than terraces and cliffs; the marsh not at all: a tenth of what the filters take was all its height over the water)
+      return kind == NONE ? 0.0F : (kind == GLOOM || kind == ELDER ? 0.45F : kind == GLOWCAP ? 1.0F : 0.9F) * smooth(cell.zoneInner / 0.6F);
    }
 
    /** Gives a cell holding the land without rivers the land of its theme. False: it has none. */
@@ -117,7 +151,7 @@ public final class Themes {
       if (w <= 0.0F) {
          return false;
       }
-      cell.height = (this.sea + h + w * (Math.max(5.0F, this.land(zone, x, z)) - h)) * this.unit;
+      cell.height = (this.sea + h + w * (Math.max(zone.kind == GLOWCAP ? -4.0F : 5.0F, this.land(zone, x, z)) - h)) * this.unit;
       return true;
    }
 
@@ -126,8 +160,101 @@ public final class Themes {
       return switch (zone.kind) {
          case BLOSSOM -> this.terraces(zone, x, z);
          case ASHEN -> this.volcano(zone, x, z);
+         case GLOOM -> this.gloom(zone, x, z);
+         case ELDER -> this.elder(zone, x, z);
+         case GOLD -> this.scarps(zone, x, z);
+         case GLOWCAP -> this.marsh(zone, x, z);
          default -> this.mesas(zone, x, z);
       };
+   }
+
+   // ---------------------------------------------------------------------------------------------- the four moods
+
+   /** How wide the bare hill in the gloomy wood is, from its middle out, and how high. */
+   public static final float KNOLL = 230.0F, KNOLL_HIGH = 64.0F;
+
+   /** Low dark hills, long backs and hollows between them, and one bare hill over it all. */
+   private float gloom(Zone zone, float x, float z) {
+      float wx = x + 45.0F * noise(x / 210.0F, z / 210.0F, zone.salt + 80), wz = z + 45.0F * noise(x / 210.0F, z / 210.0F, zone.salt + 81);
+      float v = 22.0F + 18.0F * noise(wx / 430.0F, wz / 430.0F, zone.salt + 82) + 8.0F * noise(wx / 160.0F, wz / 160.0F, zone.salt + 83) + 2.5F * noise(x / 52.0F, z / 52.0F, zone.salt + 84);
+      float back = 1.0F - 2.0F * Math.abs(noise(wx / 340.0F, wz / 340.0F, zone.salt + 85));
+      v += 17.0F * smooth((back - 0.45F) / 0.5F);
+      double a = Math.atan2(z - zone.z, x - zone.x);
+      float out = this.far(zone, x, z) * (1.0F + 0.16F * noise((float)Math.cos(a) * 1.8F + 3.0F, (float)Math.sin(a) * 1.8F, zone.salt + 86)), up = 1.0F - out / KNOLL;
+      if (up > 0.0F) {
+         // steep under its flat top, with a long foot
+         float hill = 0.35F * smooth(up / 0.9F) + 0.65F * smooth((up - 0.22F) / 0.55F);
+         v = v * (1.0F - 0.75F * smooth(up / 0.5F)) + 12.0F * smooth(up / 0.5F) + KNOLL_HIGH * hill + 2.5F * noise(x / 24.0F, z / 24.0F, zone.salt + 87) * (1.0F - smooth((up - 0.8F) / 0.1F));
+      }
+      return v;
+   }
+
+   /** Broad vales under great trees, and a low mound in the middle for the greatest of them. */
+   private float elder(Zone zone, float x, float z) {
+      float wx = x + 60.0F * noise(x / 320.0F, z / 320.0F, zone.salt + 90), wz = z + 60.0F * noise(x / 320.0F, z / 320.0F, zone.salt + 91);
+      float v = 36.0F + 52.0F * noise(wx / 620.0F, wz / 620.0F, zone.salt + 92) + 24.0F * noise(wx / 240.0F, wz / 240.0F, zone.salt + 93) + 3.0F * noise(x / 70.0F, z / 70.0F, zone.salt + 94);
+      float up = 1.0F - this.far(zone, x, z) / 300.0F;
+      return up > 0.0F ? v + (46.0F - v) * smooth(up / 0.7F) + 3.0F * noise(x / 40.0F, z / 40.0F, zone.salt + 95) * smooth(up / 0.3F) : v;
+   }
+
+   /** How far above (over 0) or below a cliff of the golden vale a place lies, in hundreds of blocks about: the lower of them first. */
+   public float scarp(Zone zone, float x, float z, int which) {
+      float wx = x + 55.0F * noise(x / 170.0F, z / 170.0F, zone.salt + 100) + 17.0F * noise(x / 55.0F, z / 55.0F, zone.salt + 101), wz = z + 55.0F * noise(x / 170.0F, z / 170.0F, zone.salt + 102) + 17.0F * noise(x / 55.0F, z / 55.0F, zone.salt + 103);
+      float g = 0.8F * noise(wx / 760.0F, wz / 760.0F, zone.salt + 104) + 0.22F * noise(wx / 250.0F, wz / 250.0F, zone.salt + 105);
+      return g + 0.007F * noise(x / 17.0F, z / 17.0F, zone.salt + 106) + 0.003F * noise(x / 7.0F, z / 7.0F, zone.salt + 107) - (which == 0 ? -0.02F : 0.2F);
+   }
+
+   /** Two long winding cliffs of red rock with wooded benches above and below them, and needles of rock left standing at their feet. */
+   private float scarps(Zone zone, float x, float z) {
+      float low = this.scarp(zone, x, z, 0), high = this.scarp(zone, x, z, 1);
+      float v = 17.0F + 7.0F * noise(x / 260.0F, z / 260.0F, zone.salt + 108) + 3.0F * noise(x / 80.0F, z / 80.0F, zone.salt + 109);
+      float first = 46.0F + 10.0F * noise(x / 300.0F, z / 300.0F, zone.salt + 110), second = 58.0F + 14.0F * noise(x / 340.0F, z / 340.0F, zone.salt + 111);
+      // fallen rock and soil at the foot, the sheer face over it, and the bench leaning back
+      v += first * (0.26F * smooth((low + 0.07F) / 0.07F) + 0.62F * smooth(low / 0.018F) + 0.12F * smooth((low - 0.01F) / 0.14F));
+      v += second * (0.26F * smooth((high + 0.07F) / 0.07F) + 0.62F * smooth(high / 0.018F) + 0.12F * smooth((high - 0.01F) / 0.14F));
+      float foot = smooth((low + 0.16F) / 0.05F) * smooth((-0.015F - low) / 0.02F);
+      if (foot > 0.0F) {
+         float cx = x / 92.0F, cz = z / 92.0F, most = 0.0F;
+         for (int k = 0; k < 4; k++) {
+            int i = (int)Math.floor(cx - 0.5F) + (k & 1), j = (int)Math.floor(cz - 0.5F) + (k >> 1), salt = zone.salt + 112;
+            if (hash(i, j, salt) > 0.5F) {
+               continue;
+            }
+            float dx = x - (i + 0.2F + 0.6F * hash(i, j, salt + 1)) * 92.0F, dz = z - (j + 0.2F + 0.6F * hash(i, j, salt + 2)) * 92.0F, round = 4.5F + 6.5F * hash(i, j, salt + 3), tall = 22.0F + 34.0F * hash(i, j, salt + 4);
+            float a = (float)Math.atan2(dz, dx), d = (float)Math.sqrt(dx * dx + dz * dz), edge = round * (1.0F + 0.25F * noise((float)Math.cos(a) * 1.6F + i, (float)Math.sin(a) * 1.6F + j, salt + 5));
+            float beds = 0.0F;
+            for (int bed = 0; bed < 4; bed++) {
+               beds += 0.25F * tall * smooth((edge * (1.0F - 0.16F * bed) - d) / 1.6F);
+            }
+            most = Math.max(most, Math.max(beds, 0.22F * tall * smooth(1.0F - (d - edge) / 11.0F)));
+         }
+         v += most * foot;
+      }
+      return v;
+   }
+
+   /** Flat wet land a little over the water, with pools all through it, and low round rises. */
+   private float marsh(Zone zone, float x, float z) {
+      float wx = x + 22.0F * noise(x / 80.0F, z / 80.0F, zone.salt + 120), wz = z + 22.0F * noise(x / 80.0F, z / 80.0F, zone.salt + 121);
+      float v = 4.2F + 3.0F * noise(x / 140.0F, z / 140.0F, zone.salt + 122) + 1.3F * noise(x / 38.0F, z / 38.0F, zone.salt + 123);
+      float pool = noise(wx / 125.0F, wz / 125.0F, zone.salt + 124) + 0.35F * noise(wx / 46.0F, wz / 46.0F, zone.salt + 125) + 0.12F * noise(x / 15.0F, z / 15.0F, zone.salt + 126);
+      float cx = x / 230.0F, cz = z / 230.0F;
+      for (int k = 0; k < 4; k++) {
+         int i = (int)Math.floor(cx - 0.5F) + (k & 1), j = (int)Math.floor(cz - 0.5F) + (k >> 1);
+         if (hash(i, j, zone.salt + 127) < 0.55F) {
+            float d = (float)Math.hypot(cx - i - 0.25F - 0.5F * hash(i, j, zone.salt + 128), cz - j - 0.25F - 0.5F * hash(i, j, zone.salt + 129)) * 230.0F, up = 1.0F - d / (38.0F + 34.0F * hash(i, j, zone.salt + 130));
+            v += up > 0.0F ? (7.0F + 11.0F * hash(i, j, zone.salt + 131)) * smooth(up) : 0.0F;
+            pool -= up > 0.0F ? 0.8F * smooth(up / 0.3F) : 0.0F;
+         }
+      }
+      // (an island for the greatest of the mushrooms, in a lake of its own)
+      float far = this.far(zone, x, z), bent = 34.0F * noise(x / 95.0F, z / 95.0F, zone.salt + 134) + 13.0F * noise(x / 33.0F, z / 33.0F, zone.salt + 132);
+      far += bent * smooth((far - 40.0F) / 60.0F);
+      pool = pool * smooth((far - 132.0F) / 40.0F) + 0.5F * smooth((126.0F - far) / 24.0F) * smooth((far - 44.0F) / 14.0F) - 0.6F * (1.0F - smooth((far - 34.0F) / 14.0F));
+      if (far < 50.0F) {
+         v = v + (6.0F - v) * smooth((50.0F - far) / 16.0F);
+      }
+      return v + (-2.1F + 1.3F * noise(x / 30.0F, z / 30.0F, zone.salt + 133) - v) * smooth((pool - 0.15F) / 0.11F);
    }
 
    // ---------------------------------------------------------------------------------------------- blossom terraces

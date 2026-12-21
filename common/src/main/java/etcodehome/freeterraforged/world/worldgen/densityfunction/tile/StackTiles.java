@@ -566,22 +566,57 @@ public final class StackTiles {
    /** The scale where there is no bridge to ask (-Dftf.testScale: a world's own, for tests; the bridge logs it). */
    private static final float TEST_SCALE = Float.parseFloat(System.getProperty("ftf.testScale", "0.7"));
 
-   private static float bridgeScale() {
-      if (BRIDGE_SCALE != null) {
+   private float bridgeScale() {
+      if (BRIDGE_SCALE != null && this.bridgeIsOurs()) {
          try {
             return Math.max(0.2F, Math.min(1.5F, (float)(double)BRIDGE_SCALE.invokeExact()));
          } catch (Throwable t) {
             // the usual
          }
       }
-      return TEST_SCALE;
+      return BRIDGE_SCALE != null ? 1.0F : TEST_SCALE;
+   }
+
+   private static final MethodHandle BRIDGE_CONTEXT = bridgeHandle("lastContext", GeneratorContext.class), BRIDGE_SEED = bridgeHandle("lastSeed", long.class);
+
+   private static MethodHandle bridgeHandle(String name, Class<?> gives) {
+      try {
+         Method m = Class.forName("stilllife.ftfbridge.StillLifeClimateBridge", false, StackTiles.class.getClassLoader()).getDeclaredMethod(name);
+         m.setAccessible(true);
+         return MethodHandles.lookup().unreflect(m).asType(java.lang.invoke.MethodType.methodType(gives));
+      } catch (Throwable t) {
+         return null;
+      }
+   }
+
+   private volatile boolean ended;
+
+   /**
+    * Whether the bridge speaks of this world. It goes on with the climate of the world before until the new one has asked
+    * for its first biome: rivers planned meanwhile were planned on another world's zones and places, and lay in slots.
+    * (A preview, which teaches the bridge nothing, takes what there is.)
+    */
+   private boolean bridgeIsOurs() {
+      if (BRIDGE_CONTEXT == null || BRIDGE_SEED == null || this.learner == null) {
+         return true;
+      }
+      try {
+         GeneratorContext of = (GeneratorContext)BRIDGE_CONTEXT.invokeExact();
+         if (of == null || of == this.context) {
+            return true;
+         }
+         // (the same world by another context of its own; not one left and made again from the same seed)
+         return (long)BRIDGE_SEED.invokeExact() == this.context.seed.root() && !(of.filters != null && of.filters.stackTiles() != null && of.filters.stackTiles().ended);
+      } catch (Throwable t) {
+         return true;
+      }
    }
 
    /** The bridge's temperature (0..1) at a point, or NaN where it has none. */
    /** For tests: so many seconds the climate is not known yet, as at the start of a real world. */
    private static final long TEST_LATE = System.nanoTime() + Long.getLong("ftf.testLate", 0L) * 1000000000L;
 
-   private static float bridgeTemperature(int x, int z) {
+   private float bridgeTemperature(int x, int z) {
       if (TEST_EQUATOR != null) {
          if (System.nanoTime() < TEST_LATE) {
             return Float.NaN;
@@ -589,7 +624,7 @@ public final class StackTiles {
          float t = 1.0F - 2.0F * Math.abs(z - Float.parseFloat(TEST_EQUATOR)) / 50000.0F;
          return 0.5F + 0.5F * Math.max(-1.0F, Math.min(1.0F, t));
       }
-      if (BRIDGE_TEMPERATURE == null) {
+      if (BRIDGE_TEMPERATURE == null || !this.bridgeIsOurs()) {
          return Float.NaN;
       }
       try {
@@ -669,7 +704,12 @@ public final class StackTiles {
 
    /** What makes a world's climate known (its chunk generator does; a preview has none). */
    public void learner(Runnable ask) {
+      boolean known = !this.climateUnknown();
       this.learner = ask;
+      if (known && this.climateUnknown()) {
+         // (it was the climate of the world before)
+         this.forget();
+      }
    }
 
    public boolean climateUnknown() {
@@ -1456,7 +1496,13 @@ public final class StackTiles {
             float out = Math.max(0.0F, Math.min(1.0F, (c.riverMask - 0.05F) / 0.8F));
             // (what the filters heap up goes from the valley too: left there and taken back behind it, it stood as a rim along
             // both sides of every river in dune country, some twelve blocks high)
-            c.height -= keep * (a > 0.0F ? 1.0F : out * out * (3.0F - 2.0F * out)) * a / b;
+            float share = out * out * (3.0F - 2.0F * out);
+            if (a < 0.0F) {
+               // (in a valley they spared nothing need come back; where they took as much as all round it does, whatever the valley's mark says: by the
+               // mark alone the land broke off along the line where it ends)
+               share = Math.max(share, Math.max(0.0F, Math.min(1.0F, (c.height - was[z * n + x]) / (a / b))));
+            }
+            c.height -= keep * (a > 0.0F ? 1.0F : share) * a / b;
          }
       }
    }
@@ -2459,6 +2505,7 @@ public final class StackTiles {
    }
 
    public void clear() {
+      this.ended = true;
       if (this.finished != null) {
          Heightmap.unregisterFinished(this.finished);
       }

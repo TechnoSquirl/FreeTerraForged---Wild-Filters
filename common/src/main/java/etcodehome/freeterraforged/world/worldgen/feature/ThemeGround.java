@@ -100,6 +100,20 @@ public final class ThemeGround {
          Themes.Zone zone = themes.zone(cell);
          int top = chunk.getHeight(Types.OCEAN_FLOOR_WG, i & 15, i >> 4);
          boolean wet = wet(cell) || cell.height < ctx.levels.water;
+         if (wet && zone.kind() == Themes.GLOWCAP && cell.ice <= 0.0F) {
+            // the floor of the pools: mud, with clay in the deepest
+            BlockState floor = (Themes.noise(x / 12.0F, z / 12.0F, 661) > 0.2F ? Blocks.CLAY : Blocks.MUD).defaultBlockState();
+            for (int y = top; y > top - 3; y--) {
+               chunk.setBlockState(at.set(x, y, z), floor, false);
+            }
+            // (low land inland gets no water by itself everywhere: some pools stood dry)
+            for (int y = top + 1; !wet(cell) && y <= sea; y++) {
+               if (chunk.getBlockState(at.set(x, y, z)).isAir()) {
+                  chunk.setBlockState(at, Blocks.WATER.defaultBlockState(), false);
+               }
+            }
+            continue;
+         }
          if (wet || cell.ice > 0.0F || !chunk.getBlockState(at.set(x, top + 1, z)).getFluidState().isEmpty()) {
             continue;
          }
@@ -118,6 +132,24 @@ public final class ThemeGround {
                for (int y = top; y >= bottom; y--) {
                   BlockState put = !face && y == top ? GRASS : !face && y > top - (steep ? 2 : 4) ? DIRT : face && y == top && moss ? Blocks.MOSS_BLOCK.defaultBlockState() : chalk(x, y, z);
                   chunk.setBlockState(at.set(x, y, z), put, false);
+               }
+            }
+            case Themes.GLOOM, Themes.ELDER, Themes.GLOWCAP -> {
+               if (!face && top - low < 4) {
+                  chunk.setBlockState(at.set(x, top, z), floor(zone.kind(), themes, zone, x, z), false);
+                  for (int y = top - 1; y > top - 4; y--) {
+                     chunk.setBlockState(at.set(x, y, z), (zone.kind() == Themes.GLOWCAP && y > top - 2 ? Blocks.MUD : Blocks.DIRT).defaultBlockState(), false);
+                  }
+               }
+            }
+            case Themes.GOLD -> {
+               // red rock on the cliffs and the needles, woodland soil on the benches
+               for (int y = top; y >= bottom; y--) {
+                  if (face || steep || y < top - 3) {
+                     chunk.setBlockState(at.set(x, y, z), red(x, y, z), false);
+                  } else {
+                     chunk.setBlockState(at.set(x, y, z), y == top ? floor(Themes.GOLD, themes, zone, x, z) : DIRT, false);
+                  }
                }
             }
             case Themes.ASHEN -> ashes(chunk, at, ctx, themes, zone, cell, x, z, sea, top, bottom, face || steep);
@@ -142,6 +174,55 @@ public final class ThemeGround {
                }
             }
          }
+      }
+   }
+
+   private static volatile BlockState[] reds;
+
+   /** The red rock of the golden vale: thick beds of red and orange with a thin pale one here and there. */
+   private static BlockState red(int x, int y, int z) {
+      BlockState[] r = reds;
+      if (r == null) {
+         BlockState terracotta = Blocks.TERRACOTTA.defaultBlockState(), red = Blocks.RED_TERRACOTTA.defaultBlockState(), stone = Blocks.RED_SANDSTONE.defaultBlockState(), smooth = Blocks.SMOOTH_RED_SANDSTONE.defaultBlockState();
+         r = new BlockState[] {red, red, red, terracotta, terracotta, stone, stone, smooth, red, red, Blocks.ORANGE_TERRACOTTA.defaultBlockState(), stone, terracotta, red, red, red, smooth, stone, Blocks.BROWN_TERRACOTTA.defaultBlockState(), red, terracotta, terracotta};
+         reds = r;
+      }
+      return r[Math.floorMod(y + Math.round(6.0F * Themes.noise(x / 180.0F, z / 180.0F, 671) + 1.2F * Themes.noise(x / 14.0F, z / 14.0F, 672)), r.length)];
+   }
+
+   /** The top of the ground in the woods and the marsh: patches of one soil running into the next. */
+   private static BlockState floor(int kind, Themes themes, Themes.Zone zone, int x, int z) {
+      float n = Themes.noise(x / 27.0F, z / 27.0F, 681) + 0.45F * Themes.noise(x / 8.0F, z / 8.0F, 682), m = Themes.noise(x / 41.0F, z / 41.0F, 683) + 0.4F * Themes.noise(x / 10.0F, z / 10.0F, 684), speck = Themes.hash(x, z, 685);
+      int part = Themes.part(zone, x, z);
+      boolean open = part == Themes.OPEN, grove = part == Themes.GROVE;
+      switch (kind) {
+         case Themes.GLOOM:
+            if (themes.far(zone, x, z) < Themes.KNOLL * 0.55F) {
+               // the bare hill: trodden earth, dead roots, hardly any grass
+               return (n > 0.22F ? GRASS : speck < 0.55F ? Blocks.COARSE_DIRT.defaultBlockState() : speck < 0.8F ? Blocks.ROOTED_DIRT.defaultBlockState() : Blocks.GRAVEL.defaultBlockState());
+            }
+            if (open) {
+               return m > 0.34F ? of("minecraft:pale_moss_block", Blocks.MOSS_BLOCK) : n < -0.4F ? Blocks.COARSE_DIRT.defaultBlockState() : GRASS;
+            }
+            if (grove) {
+               return n > -0.1F ? Blocks.PODZOL.defaultBlockState() : m > 0.2F ? Blocks.MOSS_BLOCK.defaultBlockState() : speck < 0.3F ? Blocks.ROOTED_DIRT.defaultBlockState() : GRASS;
+            }
+            return m > 0.3F ? of("minecraft:pale_moss_block", Blocks.MOSS_BLOCK) : n > 0.12F ? Blocks.PODZOL.defaultBlockState() : n < -0.34F ? Blocks.COARSE_DIRT.defaultBlockState() : GRASS;
+         case Themes.ELDER:
+            if (open) {
+               return m > 0.42F ? Blocks.MOSS_BLOCK.defaultBlockState() : GRASS;
+            }
+            return m > (grove ? -0.02F : 0.24F) ? Blocks.MOSS_BLOCK.defaultBlockState() : n > 0.2F ? Blocks.PODZOL.defaultBlockState() : GRASS;
+         case Themes.GOLD:
+            if (open) {
+               return n > 0.44F ? Blocks.COARSE_DIRT.defaultBlockState() : GRASS;
+            }
+            return n > (grove ? -0.05F : 0.18F) ? Blocks.PODZOL.defaultBlockState() : m > 0.4F ? Blocks.COARSE_DIRT.defaultBlockState() : GRASS;
+         default:
+            if (open) {
+               return n > 0.2F ? Blocks.MUD.defaultBlockState() : m > 0.38F ? Blocks.MOSS_BLOCK.defaultBlockState() : GRASS;
+            }
+            return m > (grove ? -0.04F : 0.2F) ? Blocks.MYCELIUM.defaultBlockState() : n > 0.26F ? Blocks.MUD.defaultBlockState() : n < -0.2F ? Blocks.MOSS_BLOCK.defaultBlockState() : GRASS;
       }
    }
 

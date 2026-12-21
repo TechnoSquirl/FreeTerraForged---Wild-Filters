@@ -38,6 +38,8 @@ public final class VoronoiRiverCarver {
 
     private final RiverSettings settings;
     private final long seed;
+    /** Whether the mark of river country (riverMask) runs out smoothly round a lake; the owner's own ends at once. */
+    boolean runsOut;
 
     public VoronoiRiverCarver(HydrologyGraph graph, Levels levels, RiverSettings settings, long seed) {
         this.settings = settings;
@@ -1426,6 +1428,11 @@ public final class VoronoiRiverCarver {
                     } else {
                         float u = 1.0F - effProtect / 0.70F;
                         lakeRimMask = 0.002F + (u * u) * 0.15F;
+                        if (this.runsOut) {
+                            // (it went from 0.15 to 1 within a block, and what goes by it broke off along that line: a wall of fifteen blocks for half a mile)
+                            float end = NoiseUtil.clamp((u - 0.25F) / 0.72F, 0.0F, 1.0F);
+                            lakeRimMask = Math.max(lakeRimMask, end * end * (3.0F - 2.0F * end));
+                        }
                     }
                     cell.riverMask = Math.min(cell.riverMask, lakeRimMask);
                 }

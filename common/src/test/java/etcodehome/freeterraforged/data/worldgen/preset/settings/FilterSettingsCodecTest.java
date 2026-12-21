@@ -80,7 +80,7 @@ class FilterSettingsCodecTest {
 		filters.extras.rivers = true;
 		filters.glaciers.on = true;
 		filters.land.put("cold_dry", "pamir");
-		preset.terrain().general.zones = new TerrainSettings.Zones(4000.0F, 600.0F, 200.0F, 150.0F, 0.3F, false);
+		preset.terrain().general.zones = new TerrainSettings.Zones(4000.0F, 600.0F, 200.0F, 150.0F, 0.3F, false, "moods");
 		assertExtras(true, preset.acting().filters().extras);
 
 		filters.enabled = false;
