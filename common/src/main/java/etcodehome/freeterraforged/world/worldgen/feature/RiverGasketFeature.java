@@ -20,7 +20,6 @@ import etcodehome.freeterraforged.world.worldgen.IChunkCellsHolder;
 import etcodehome.freeterraforged.world.worldgen.cell.Cell;
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.ContinentalHydrology;
-import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.RiverCarverSettings;
 import etcodehome.freeterraforged.world.worldgen.densityfunction.CellSampler;
 
 import java.util.Arrays;
@@ -303,10 +302,7 @@ public class RiverGasketFeature extends Feature<NoneFeatureConfiguration> {
             return Math.max(oceanY, levels.scale(cell.riverWaterLevel));
         }
         if (cell.terrain.isWetland()) {
-            float water = ContinentalHydrology.getComplexWaterHeight(
-                    cell.waterTable,
-                    cell.globalContinentScale,
-                    cell.continentSizeModifier) + levels.water;
+            float water = ContinentalHydrology.waterTableHeight(cell, levels) + levels.water;
             return Math.max(oceanY, levels.scale(water));
         }
         return oceanY;

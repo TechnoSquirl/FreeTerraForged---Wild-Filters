@@ -71,7 +71,6 @@ import etcodehome.freeterraforged.client.data.FTFTranslationKeys;
 import etcodehome.freeterraforged.data.worldgen.preset.PresetManager;
 import etcodehome.freeterraforged.data.worldgen.preset.FTFWorldPresetDataPacks;
 import etcodehome.freeterraforged.data.worldgen.preset.FTFWorldPresets;
-import etcodehome.freeterraforged.data.worldgen.preset.settings.ContinentType;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.MiscellaneousSettings;
 import etcodehome.freeterraforged.tags.FTFBlockTags;
 import etcodehome.freeterraforged.world.worldgen.feature.DecorateSnowFeature;
@@ -123,7 +122,7 @@ public final class PresetValidationRunner {
 	public enum PresetIdentity {
 		RIVERS_DEFAULT("Rivers (Built-in Fallback Default)"),
 		BEAUTIFUL("Beautiful (Template)"),
-		UPSCALED("Modern - Upscaled Community Preset (Template)"),
+		TALL_MOUNTAINS("Tall Mountains (Template)"),
 		HUGE_BIOMES("Huge Biomes (Template)"),
 		CUSTOM_TEST("Custom Test Preset"),
 		UNKNOWN("Unknown Preset");
@@ -155,14 +154,13 @@ public final class PresetValidationRunner {
 		if (preset == null) {
 			return PresetIdentity.UNKNOWN;
 		}
-		if (preset.world().properties.worldHeight == 512
-			&& preset.world().continent.continentType == ContinentType.UPLIFT) {
+		if (preset.world().properties.worldHeight == 512) {
 			return PresetIdentity.RIVERS_DEFAULT;
 		}
-		if (preset.world().properties.worldHeight == 912
-			&& preset.world().properties.worldDepth == 128
-			&& preset.world().continent.continentScale == 4000) {
-			return PresetIdentity.UPSCALED;
+		if (preset.world().properties.worldHeight == 1024
+			&& preset.world().properties.worldDepth == 64
+			&& preset.world().continent.continentScale == 2445) {
+			return PresetIdentity.TALL_MOUNTAINS;
 		}
 		if (preset.world().properties.worldHeight == 320
 			&& preset.world().continent.continentScale == 3000
@@ -179,6 +177,15 @@ public final class PresetValidationRunner {
 			return PresetIdentity.CUSTOM_TEST;
 		}
 		return PresetIdentity.UNKNOWN;
+	}
+
+	public static Preset makeDistinctValidationPreset() {
+		Preset preset = Presets.makeFTFDefault().copy();
+		preset.world().properties.worldHeight = 320;
+		preset.world().continent.continentScale = 4029;
+		preset.climate().biomeShape.biomeSize = 402;
+		preset.presentation().setPresetName("Huge Biomes");
+		return preset;
 	}
 
 	public static Preset readPresetFromDatapackZip(Path zipPath) throws IOException {
@@ -618,14 +625,32 @@ public final class PresetValidationRunner {
 						int colMaxFloat = 0;
 						int colWorstGx = wx, colWorstGz = wz, colWorstHmY = riverWaterY, colWorstSurfY = riverWaterY, colWorstGroundY = riverWaterY;
 
-						// Probe outward in the 4 cardinal directions past any 1-7 block gasket retaining wall
+						// Probe outward in the 4 cardinal directions past any 1-7 block gasket retaining wall.
+						// Stop a ray if it descends downstream through lower-elevation water (a natural mountain
+						// cascade/waterfall) or re-enters another water channel after crossing dry bank, so steep
+						// cascades never false-positive against their own lower downstream banks.
 						for (int dir = 0; dir < 4; dir++) {
-							for (int step = 2; step <= 16; step++) {
+							boolean exitedSourceWater = false;
+							for (int step = 1; step <= 16; step++) {
 								int gx = wx + cardDx[dir] * step;
 								int gz = wz + cardDz[dir] * step;
 								genCtx.lookup.applyCell(bankCell.reset(), gx, gz, false, false);
-								if (bankCell.terrain.isRiver() || bankCell.terrain.isLake()
-									|| bankCell.terrain.isWetland() || bankCell.riverWaterLevel > 0.0F) {
+								boolean isWaterLike = bankCell.terrain.isRiver() || bankCell.terrain.isLake()
+									|| bankCell.terrain.isWetland() || bankCell.riverWaterLevel > 0.0F;
+								if (isWaterLike) {
+									if (exitedSourceWater) {
+										break;
+									}
+									int nbWaterY = bankCell.riverWaterLevel > 0.0F
+										? levels.scale(bankCell.riverWaterLevel)
+										: seaLevelY;
+									if (nbWaterY < riverWaterY) {
+										break;
+									}
+									continue;
+								}
+								exitedSourceWater = true;
+								if (step < 2) {
 									continue;
 								}
 								// Must be sky-open air at riverWaterY (not an underground cave beneath a hillside roof)
@@ -1267,22 +1292,22 @@ public final class PresetValidationRunner {
 			testRecords.add(new TestRecord(currentTestName, "Fallback resolution without source (rivers) saved to world pack", true, null));
 
 			// -----------------------------------------------------------------------------------------
-			// User-Selected Default Preset (Upscaled Community)
+			// User-Selected Default Preset (Tall Mountains)
 			// -----------------------------------------------------------------------------------------
 			currentTestName = "presetValidation.userSelectedDefault." + loader;
 			watchdog.setStep(currentTestName);
-			FTFCommon.LOGGER.info("[FTF-Test] Verifying User-Selected Default Preset (Upscaled Community)...");
-			DefaultPresetArchive.setBuiltinSource(FTFTranslationKeys.GUI_COMMUNITY1_PRESET_NAME);
+			FTFCommon.LOGGER.info("[FTF-Test] Verifying User-Selected Default Preset (Tall Mountains)...");
+			DefaultPresetArchive.setBuiltinSource(FTFTranslationKeys.GUI_TALL_MOUNTAINS_PRESET_NAME);
 			if (!DefaultPresetArchive.hasSource()) {
 				throw new AssertionError("DefaultPresetArchive should have source after setBuiltinSource()");
 			}
-			if (!DefaultPresetArchive.isBuiltinSource(FTFTranslationKeys.GUI_COMMUNITY1_PRESET_NAME)) {
-				throw new AssertionError("DefaultPresetArchive should identify Upscaled Community as builtin source");
+			if (!DefaultPresetArchive.isBuiltinSource(FTFTranslationKeys.GUI_TALL_MOUNTAINS_PRESET_NAME)) {
+				throw new AssertionError("DefaultPresetArchive should identify Tall Mountains as builtin source");
 			}
 			Preset userDefault = DefaultPresetArchive.getActiveDefaultPreset();
 			PresetIdentity userDefaultId = identifyPreset(userDefault);
-			if (userDefaultId != PresetIdentity.UPSCALED) {
-				throw new AssertionError("Expected user default to be UPSCALED, but was: " + userDefaultId);
+			if (userDefaultId != PresetIdentity.TALL_MOUNTAINS) {
+				throw new AssertionError("Expected user default to be TALL_MOUNTAINS, but was: " + userDefaultId);
 			}
 
 			Path testWorldUserDefaultDatapacks = testWorkDir.resolve("world-user-default/datapacks");
@@ -1290,8 +1315,8 @@ public final class PresetValidationRunner {
 			FTFWorldPresetDataPacks.exportPresetAsDatapack(userDefaultPackPath, userDefault, "FreeTerraForged", server.registryAccess());
 			Preset userDefaultDiskPreset = readPresetFromDatapackZip(userDefaultPackPath);
 			PresetIdentity userDefaultDiskId = identifyPreset(userDefaultDiskPreset);
-			if (userDefaultDiskId != PresetIdentity.UPSCALED) {
-				throw new AssertionError("Datapack on disk should be UPSCALED, but was: " + userDefaultDiskId);
+			if (userDefaultDiskId != PresetIdentity.TALL_MOUNTAINS) {
+				throw new AssertionError("Datapack on disk should be TALL_MOUNTAINS, but was: " + userDefaultDiskId);
 			}
 			if (userDefaultDiskId == PresetIdentity.RIVERS_DEFAULT) {
 				throw new AssertionError("User default was overruled by built-in fallback default!");
@@ -1305,9 +1330,9 @@ public final class PresetValidationRunner {
 			currentTestName = "presetValidation.manualSelectionOverrule." + loader;
 			watchdog.setStep(currentTestName);
 			FTFCommon.LOGGER.info("[FTF-Test] Verifying Manual Selection (Huge Biomes) Overrules User Default & Fallback...");
-			// Default is still Upscaled Community, fallback is still Rivers.
+			// Default is still Tall Mountains, fallback is still Rivers.
 			// User manually selects Huge Biomes in PresetListPage:
-			Preset manualSelection = Presets.makeLegacyHugeBiomes();
+			Preset manualSelection = makeDistinctValidationPreset();
 			PresetIdentity manualId = identifyPreset(manualSelection);
 			if (manualId != PresetIdentity.HUGE_BIOMES) {
 				throw new AssertionError("Manual selection preset should be HUGE_BIOMES");
@@ -1329,8 +1354,8 @@ public final class PresetValidationRunner {
 			if (manualSavedId != PresetIdentity.HUGE_BIOMES) {
 				throw new AssertionError("World datapack on disk should be HUGE_BIOMES, but was: " + manualSavedId);
 			}
-			if (manualSavedId == PresetIdentity.UPSCALED) {
-				throw new AssertionError("CRITICAL FAILURE: User default preset (UPSCALED) overruled manually selected preset!");
+			if (manualSavedId == PresetIdentity.TALL_MOUNTAINS) {
+				throw new AssertionError("CRITICAL FAILURE: User default preset (TALL_MOUNTAINS) overruled manually selected preset!");
 			}
 			if (manualSavedId == PresetIdentity.RIVERS_DEFAULT) {
 				throw new AssertionError("CRITICAL FAILURE: Built-in fallback preset overruled manually selected preset!");
@@ -1442,7 +1467,7 @@ public final class PresetValidationRunner {
 			Path customPresetFile = customPresetsDir.resolve("ValidationTestCustom.json");
 
 			// Create a distinct custom preset:
-			Preset customPreset = Presets.makeLegacyHugeBiomes();
+			Preset customPreset = makeDistinctValidationPreset();
 			customPreset.world().properties.worldHeight = 384;
 			customPreset.world().continent.continentScale = 5555;
 			try (var writer = Files.newBufferedWriter(customPresetFile, StandardCharsets.UTF_8)) {
@@ -1661,7 +1686,7 @@ public final class PresetValidationRunner {
 			}
 
 			// Stage 2: User opens PresetConfigScreen, customizes preset (terrain + island + erosion + USER_SELECTED spawn on 2D preview)
-			Preset userSpawnPreset = Presets.makeLegacyBeautiful().copy();
+			Preset userSpawnPreset = Presets.makeFTFDefault().copy();
 			userSpawnPreset.world().properties.worldHeight = 384;
 			userSpawnPreset.world().continent.continentScale = 5555;
 			userSpawnPreset.world().properties.spawnType = SpawnType.USER_SELECTED;
@@ -2047,6 +2072,9 @@ public final class PresetValidationRunner {
 			if (uninitializedRtfState.isTerraForged()) {
 				throw new AssertionError("Uninitialized RandomState referencing FTF density functions must NOT report isTerraForged=true before epoch initialization (Issue #340/#310)");
 			}
+			if (!uninitializedRtfState.hasFTFDensityFunctions()) {
+				throw new AssertionError("Uninitialized RandomState created from FTF NoiseGeneratorSettings.OVERWORLD must report hasFTFDensityFunctions=true so MixinChunkMap can guard non-FTF consumers");
+			}
 			var testPointCtx = new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(128, 64, -256);
 			double fallbackContinent = uninitializedFtfRouterState.router().continents().compute(testPointCtx);
 			double fallbackErosion = uninitializedFtfRouterState.router().erosion().compute(testPointCtx);
@@ -2056,6 +2084,47 @@ public final class PresetValidationRunner {
 			}
 			if (fallbackContinent == 0.0D && fallbackErosion == 0.0D && fallbackRidges == 0.0D) {
 				throw new AssertionError("Non-FTF dimension fallback noise evaluation returned all zeros instead of wired Vanilla shifted noise");
+			}
+
+			// Verify external dimensions referencing minecraft:overworld/* density functions (e.g. Valoria)
+			// receive untouched vanilla density functions rather than FTF markers (Issue #377)
+			var liveDensityFunctions = server.registryAccess().lookupOrThrow(Registries.DENSITY_FUNCTION);
+			var liveNoiseParams = server.registryAccess().lookupOrThrow(Registries.NOISE);
+			net.minecraft.world.level.levelgen.NoiseRouter externalValoriaRouter =
+				net.minecraft.world.level.levelgen.NoiseRouterData.overworld(liveDensityFunctions, liveNoiseParams, false, false);
+			NoiseGeneratorSettings externalValoriaSettings = new NoiseGeneratorSettings(
+				net.minecraft.world.level.levelgen.NoiseSettings.create(-64, 256, 1, 2),
+				net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),
+				net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(),
+				externalValoriaRouter,
+				net.minecraft.world.level.levelgen.SurfaceRules.state(net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()),
+				List.of(),
+				63,
+				false,
+				true,
+				false,
+				false
+			);
+			RandomState externalValoriaState = RandomState.create(externalValoriaSettings, liveNoiseParams, paritySeed);
+			FTFRandomState externalValoriaRtfState = (FTFRandomState) (Object) externalValoriaState;
+			if (externalValoriaRtfState.hasFTFDensityFunctions() || externalValoriaRtfState.isTerraForged()) {
+				throw new AssertionError("External dimension referencing minecraft:overworld/* density functions must NOT contain FTF density markers (Issue #377)");
+			}
+			int externalColumnsAboveSea = 0;
+			for (int ex = -2048; ex <= 2048; ex += 128) {
+				for (int ez = -2048; ez <= 2048; ez += 128) {
+					if (externalValoriaState.router().finalDensity().compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(ex, 68, ez)) > 0.0D) {
+						externalColumnsAboveSea++;
+					}
+				}
+			}
+			if (externalColumnsAboveSea == 0) {
+				throw new AssertionError("External dimension referencing minecraft:overworld/* density functions produced zero terrain above sea level (Issue #377 water-world regression)");
+			}
+			double externalDepthLow = externalValoriaState.router().depth().compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(0, 0, 0));
+			double externalDepthHigh = externalValoriaState.router().depth().compute(new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(0, 128, 0));
+			if (!(externalDepthLow > externalDepthHigh + 0.5D)) {
+				throw new AssertionError("External dimension minecraft:overworld/depth did not vary with Y (y=0: " + externalDepthLow + ", y=128: " + externalDepthHigh + ")");
 			}
 
 			if (server.overworld().getChunkSource().getGenerator() instanceof TerraForgedChunkGenerator liveTfGen) {

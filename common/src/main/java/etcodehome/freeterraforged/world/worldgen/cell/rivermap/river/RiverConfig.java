@@ -79,7 +79,7 @@ public class RiverConfig {
         float bankFade = bankWidth * 12.0F;
         float mountainFade = worldHeight * 2.2F;
         float maxCarverRadius = Math.max(bankFade + mountainFade + 70.0F, 1050.0F);
-        return Math.max(River.DEFAULT_BOUNDING_RADIUS, maxCarverRadius + 250.0F);
+        return Math.max(1200.0F /* the old River.DEFAULT_BOUNDING_RADIUS */, maxCarverRadius + 250.0F);
     }
 
     public static Builder builder(Levels levels) {

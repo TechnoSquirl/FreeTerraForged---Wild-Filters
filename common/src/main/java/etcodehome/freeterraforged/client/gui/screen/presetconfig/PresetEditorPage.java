@@ -279,6 +279,7 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 			Minecraft.getInstance().font,
 			x,
 			width,
+			() -> PresetEditorPage.this.screen.width,
 			layout,
 			() -> PresetEditorPage.this.screen.getSettings().worldgenLoadContext(),
 			new PreviewNavigation.Handler() {
@@ -313,7 +314,7 @@ public abstract class PresetEditorPage extends BisectedPage<PresetConfigScreen, 
 		);
 		this.screen.addWidgetToScreen(this.previewNavigation.input());
 		this.screen.addWidgetToScreen(this.previewNavigation.submitButton());
-		this.screen.addWidgetToScreen(this.previewNavigation.suggestionsWidget());
+		this.screen.addOverlayWidgetToScreen(this.previewNavigation.suggestionsWidget());
 		this.screen.setPreviewNavigation(this.previewNavigation);
 	}
 

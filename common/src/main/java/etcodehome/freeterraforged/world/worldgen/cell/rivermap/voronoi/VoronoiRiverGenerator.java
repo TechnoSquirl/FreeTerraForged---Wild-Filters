@@ -8,8 +8,6 @@ import etcodehome.freeterraforged.world.worldgen.cell.continent.uplift.UpliftCon
 import etcodehome.freeterraforged.world.worldgen.cell.heightmap.Heightmap;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.RiverGenerator;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.Rivermap;
-import etcodehome.freeterraforged.world.worldgen.cell.rivermap.gen.GenWarp;
-import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.Network;
 import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
 import java.util.function.IntConsumer;
 
@@ -176,7 +174,7 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
                 graph = TallFalls.add(graph, heightmap, settings, worldSeed, x, z);
             }
             if (box == null && graph.reaches.length == 0 && graph.lakes.length == 0) {
-                return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
+                return Rivermap.empty(x, z);
             }
             VoronoiRiverCarver carver = new VoronoiRiverCarver(graph, heightmap.levels(), settings, worldSeed);
             carver.runsOut = true;
@@ -192,7 +190,7 @@ public final class VoronoiRiverGenerator implements RiverGenerator {
                 if (HydrologyPerfMetrics.isActive()) {
                     HydrologyPerfMetrics.current().oceanFastSkips++;
                 }
-                return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
+                return Rivermap.empty(x, z);
             }
         }
 

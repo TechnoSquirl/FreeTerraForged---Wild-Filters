@@ -3,6 +3,7 @@ package etcodehome.freeterraforged.world.worldgen.addon;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.block.Block;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
@@ -42,6 +43,23 @@ public interface LandAddon {
       /** The biome for a spot (in fours of blocks) that is getting the one given; mine: those of biomes(), null where missing. */
       default Holder<Biome> biome(GeneratorContext context, Holder<Biome>[] mine, int quartX, int quartZ, Holder<Biome> given) {
          return given;
+      }
+
+      /**
+       * Whether biome() may give any of these (ids of biomes()) somewhere in a box of blocks; true where it cannot tell. Locate passes over the
+       * rest without making their land, so it must be cheap and never false where one of them may lie.
+       */
+      default boolean mayPlace(Set<String> biomes, int minX, int minZ, int maxX, int maxZ) {
+         return true;
+      }
+
+      /**
+       * The biomes of the climate tables that biome() may turn into one of these (ids of biomes()), or null where it cannot tell: locate then looks
+       * only where the climate may give one of them.
+       */
+      @Nullable
+      default Set<String> hosts(Set<String> biomes) {
+         return null;
       }
 
       /** The nearest place to one where its land is (x, y, z to stand at), or null where there is none far and wide; may take a while. */

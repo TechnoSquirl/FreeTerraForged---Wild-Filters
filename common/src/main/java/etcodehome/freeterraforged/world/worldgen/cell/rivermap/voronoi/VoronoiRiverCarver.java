@@ -1706,7 +1706,7 @@ public final class VoronoiRiverCarver {
         float fx = dsX * (1.0F - pull) + inX * pull;
         float fz = dsZ * (1.0F - pull) + inZ * pull;
 
-        // Pack 3-bit magnitude (1..7) + 5-bit angle (0..31), matching UpliftRiverCarver & ChunkFlowField
+        // Pack 3-bit magnitude (1..7) + 5-bit angle (0..31), matching ChunkFlowField
         int mag = Math.clamp(Math.round((1.0F - bankProx * 0.45F) * 6.0F), 1, 7);
         double angle = Math.atan2(fz, fx);
         if (angle < 0.0) angle += Math.PI * 2.0;

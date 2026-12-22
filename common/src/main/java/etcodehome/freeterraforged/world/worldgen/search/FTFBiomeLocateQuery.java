@@ -7,6 +7,7 @@ import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
+import etcodehome.freeterraforged.FTFCommon;
 import etcodehome.freeterraforged.world.worldgen.GeneratorContext;
 import etcodehome.freeterraforged.world.worldgen.biome.FTFClimateSampler;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeBanding;
@@ -94,7 +95,7 @@ public final class FTFBiomeLocateQuery implements BiomeLocateSearch.Query {
 		BiomePlacementPlan.TargetRoles roles = this.placements.classify(target);
 		return new BiomeLocateSearch.SearchPlan(
 			roles,
-			BiomeSearchResolution.derive(this.placements.searchScales(), roles),
+			BiomeSearchResolution.derive(this.placements.searchScales(), roles, this.minBiomeAreaBlocks),
 			this.minBiomeAreaBlocks
 		);
 	}
@@ -113,7 +114,17 @@ public final class FTFBiomeLocateQuery implements BiomeLocateSearch.Query {
 		int latticeOriginX = QuartPos.toBlock(QuartPos.fromBlock(origin.getX()));
 		int latticeOriginZ = QuartPos.toBlock(QuartPos.fromBlock(origin.getZ()));
 		int horizontalStep = plan.resolution().horizontalStep();
+		LandAddonLocateFilter addonFilter = LandAddonLocateFilter.of(target, this.selection.possibleBiomes(), this.context);
 		BiomeLocateCellOptimization.TargetFilter targetFilter = this.cellOptimization.forTarget(target, plan);
+		if (targetFilter == null && addonFilter != null) {
+			// an add-on's biome lies only where the climate gives one it turns into that: the climate check of those
+			Predicate<Holder<Biome>> hosts = addonFilter.hosts();
+			targetFilter = hosts == null ? null : this.cellOptimization.forTarget(hosts, plan);
+		}
+		BiomeLocateCellOptimization.TargetFilter climateFilter = targetFilter;
+		if (addonFilter != null) {
+			FTFCommon.LOGGER.info("[FTF] locate of a land add-on's biome: its places {}, climate check {}", "on", climateFilter != null ? "on" : "off");
+		}
 		return (tile, control) -> {
 			this.requireValid();
 			return AuthoritativeTileSearch.findFirst(
@@ -124,7 +135,8 @@ public final class FTFBiomeLocateQuery implements BiomeLocateSearch.Query {
 				horizontalStep,
 				true,
 				this.cellOptimization::canUseRaw,
-				targetFilter,
+				climateFilter,
+				addonFilter,
 				control,
 				(cell, blockX, blockZ) -> this.findInColumn(
 					target,

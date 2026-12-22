@@ -61,11 +61,34 @@ final class AuthoritativeTileSearch {
 		ParallelFirstSearch.Control control,
 		CellEvaluator<M> evaluator
 	) {
+		return findFirst(context, tile, latticeOriginX, latticeOriginZ, step, sampleClimate, rawEquivalent, targetFilter, null, control, evaluator);
+	}
+
+	/** The same, passing over the places a land add-on's own biomes cannot be (addonFilter, or null) without making their land. */
+	static <M> ParallelFirstSearch.TileResult<M> findFirst(
+		GeneratorContext context,
+		ParallelFirstSearch.Tile tile,
+		int latticeOriginX,
+		int latticeOriginZ,
+		int step,
+		boolean sampleClimate,
+		@Nullable Predicate<Cell> rawEquivalent,
+		@Nullable BiomeLocateCellOptimization.TargetFilter targetFilter,
+		@Nullable LandAddonLocateFilter addonFilter,
+		ParallelFirstSearch.Control control,
+		CellEvaluator<M> evaluator
+	) {
 		long samples = tile.sampleCount(latticeOriginX, latticeOriginZ, step);
 		if (samples == 0L) {
 			return new ParallelFirstSearch.TileResult<>(null, 0L);
 		}
 		if (targetFilter != null && targetFilter.canSkipTile(tile)) {
+			return new ParallelFirstSearch.TileResult<>(null, samples);
+		}
+		if (addonFilter != null && !addonFilter.may(
+			tile.minBlockX(), tile.minBlockZ(),
+			tile.minBlockX() + ParallelFirstSearch.TILE_BLOCKS - 1, tile.minBlockZ() + ParallelFirstSearch.TILE_BLOCKS - 1
+		)) {
 			return new ParallelFirstSearch.TileResult<>(null, samples);
 		}
 		if (samples <= MAX_POINT_SAMPLES) {
@@ -75,6 +98,9 @@ final class AuthoritativeTileSearch {
 				step,
 				control,
 				(blockX, blockZ) -> {
+					if (addonFilter != null && !addonFilter.may(blockX, blockZ, blockX, blockZ)) {
+						return null;
+					}
 					try (AuthoritativeSample sample = AuthoritativeSample.openIfCandidate(
 						context, blockX, blockZ, sampleClimate, rawEquivalent, targetFilter
 					)) {
@@ -83,7 +109,7 @@ final class AuthoritativeTileSearch {
 				}
 			);
 		}
-		if (rawEquivalent == null && targetFilter == null) {
+		if (rawEquivalent == null && targetFilter == null && addonFilter == null) {
 			try (AuthoritativeRegion region = AuthoritativeRegion.open(context, tile)) {
 				return tile.findFirst(
 					latticeOriginX,
@@ -96,6 +122,7 @@ final class AuthoritativeTileSearch {
 		}
 
 		AuthoritativeRegion[] lazyRegion = new AuthoritativeRegion[1];
+		int[] pointFiltered = new int[1];
 		try {
 			return tile.findFirst(
 				latticeOriginX,
@@ -103,6 +130,9 @@ final class AuthoritativeTileSearch {
 				step,
 				control,
 				(blockX, blockZ) -> {
+					if (addonFilter != null && !addonFilter.may(blockX, blockZ, blockX, blockZ)) {
+						return null;
+					}
 					if (lazyRegion[0] != null) {
 						return evaluator.test(lazyRegion[0].cell(blockX, blockZ), blockX, blockZ);
 					}
@@ -122,6 +152,9 @@ final class AuthoritativeTileSearch {
 						}
 						if (sampleClimate) {
 							context.heightmap.applyClimate(rawCell, blockX, blockZ, true);
+							if (!targetFilter.canMatchAfterClimate(rawCell)) {
+								return null;
+							}
 						}
 					} else {
 						context.heightmap.apply(rawCell.reset(), blockX, blockZ, sampleClimate);
@@ -132,6 +165,14 @@ final class AuthoritativeTileSearch {
 					if (rawEquivalent != null && rawEquivalent.test(rawCell)) {
 						try (AuthoritativeSample sample = AuthoritativeSample.wrapResolved(
 							context, blockX, blockZ, rawCell, true
+						)) {
+							return evaluator.test(sample.cell(), blockX, blockZ);
+						}
+					}
+					if (pointFiltered[0] < MAX_POINT_SAMPLES) {
+						pointFiltered[0]++;
+						try (AuthoritativeSample sample = AuthoritativeSample.openFiltered(
+							context, blockX, blockZ, sampleClimate
 						)) {
 							return evaluator.test(sample.cell(), blockX, blockZ);
 						}

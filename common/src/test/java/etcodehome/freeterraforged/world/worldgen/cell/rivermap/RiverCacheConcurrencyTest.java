@@ -64,7 +64,7 @@ public class RiverCacheConcurrencyTest {
                 TimeUnit.SECONDS
         );
 
-        try (RiverCache cache = new RiverCache((x, z, seed) -> {
+        try (RiverCache cache = new RiverCache((x, z, id) -> {
             generateCalls.incrementAndGet();
             firstEntered.countDown();
             try {

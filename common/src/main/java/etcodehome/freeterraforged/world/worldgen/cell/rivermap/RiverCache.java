@@ -9,8 +9,6 @@ import etcodehome.freeterraforged.concurrent.ThreadPools;
 import etcodehome.freeterraforged.concurrent.cache.Cache;
 import etcodehome.freeterraforged.concurrent.cache.map.StampedLongMap;
 import etcodehome.freeterraforged.world.worldgen.WorldgenThreadCaches;
-import etcodehome.freeterraforged.world.worldgen.cell.rivermap.gen.GenWarp;
-import etcodehome.freeterraforged.world.worldgen.cell.rivermap.river.Network;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.voronoi.HydrologyPerfMetrics;
 import etcodehome.freeterraforged.world.worldgen.perf.WorldgenPerfTracker;
 import etcodehome.freeterraforged.world.worldgen.util.PosUtil;
@@ -67,7 +65,7 @@ public class RiverCache implements AutoCloseable {
     public static final ThreadLocal<Boolean> WITHOUT_RIVERS = ThreadLocal.withInitial(() -> false);
 
     private static Rivermap withoutRivers(int x, int z) {
-        return new Rivermap(x, z, new Network[0], GenWarp.EMPTY);
+        return Rivermap.empty(x, z);
     }
 
     /** Forgets all rivers if they were planned before what they rest on was known (see {@link RiverGenerator#stale()}). */
@@ -165,7 +163,7 @@ public class RiverCache implements AutoCloseable {
         return rivermap;
     }
 
-    protected Rivermap computeRivers(int x, int z, long key) {
+    private Rivermap computeRivers(int x, int z, long key) {
         InFlightSlot slot = new InFlightSlot();
         InFlightSlot existing = this.inFlight.putIfAbsent(key, slot);
         if (existing == null) {

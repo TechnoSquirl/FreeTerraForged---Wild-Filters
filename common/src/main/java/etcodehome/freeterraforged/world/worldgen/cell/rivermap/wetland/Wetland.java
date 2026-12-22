@@ -71,7 +71,7 @@ public class Wetland {
         float warpStrength = 8.0F;
         float wx = rx + this.warpNoise.compute(x, z, 0) * warpStrength;
         float wz = rz + this.warpNoise.compute(x, z, 1) * warpStrength;
-        float t = Line.distanceOnLine(wx, wz, this.a.x(), this.a.y(), this.b.x(), this.b.y());
+        float t = distanceOnLine(wx, wz, this.a.x(), this.a.y(), this.b.x(), this.b.y());
         float d2 = getDistance2(wx, wz, this.a.x(), this.a.y(), this.b.x(), this.b.y(), t);
 
         // exit if we're outside the influence of the swamp (also guards NaN)
@@ -159,5 +159,17 @@ public class Wetland {
         float px = ax + t * (bx - ax);
         float py = ay + t * (by - ay);
         return Line.distSq(x, y, px, py);
+    }
+
+    /** Where along the line a to b a point lies (0 at a, 1 at b); Line had it before 1.0.0046. */
+    private static float distanceOnLine(float x, float y, float ax, float ay, float bx, float by) {
+        float dx = bx - ax;
+        float dy = by - ay;
+        float lenSq = dx * dx + dy * dy;
+        if (lenSq <= 0.0F) {
+            return 0.0F;
+        }
+        float v = (x - ax) * dx + (y - ay) * dy;
+        return v / lenSq;
     }
 }

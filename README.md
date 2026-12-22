@@ -19,6 +19,7 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **Terrain filters**: 65 of them, such as erosion, terraces, canyons, dunes, cliffs, noise and sediment. Set them for each of six climates or for all land, and only for mountains, lowlands, steep or flat ground. Each has its own strength, size and place in the order.
 - **Presets for each climate**: ready-made looks that you load with one click. Tick several, and each mountain range takes one of them, so one continent has many kinds of mountains.
 - **Real places**: mountain ranges shaped from the real elevation of 36 places, such as the Grand Canyon, the Swiss Alps, Pamir, Zhangjiajie and Iceland. There are 24 made-up lands as well. Elevation data: Copernicus DEM, see [Credits](#credits).
+- **Two kinds of continents**: FreeTerraForged's own Uplift continents, or the Multi Improved ones these filters were made with. Choose on the World page.
 - **Live preview**: see a change at once, in 3D or flat, before or after the filters. Rest the mouse on a preset to see it.
 - **World Lab** (NeoForge only): change the filters of a world you already play. Land nobody has been near is made again with them.
 
@@ -36,10 +37,10 @@ This branch adds a set of terrain tools on top of FreeTerraForged. All of it sta
 - **Land fixes**: no deep pits far inland, lakes in low basins, beaches only by the shore, and a spawn on dry land.
 - **Trees on land**: no tree grows in a river or lake, except in wetlands such as mangroves and swamps.
 - **Structures**: village houses that would hang over a slope are left out, pyramids and ruins stay out of villages, and ocean monuments stay under water.
-- **Faster start**: strongholds are looked for in the background, at the same places as before.
+- **Faster start**: strongholds are looked for in the background, at the same places as before. With Streams Reflowing, the finished land it plans its streams on is kept packed in memory instead of being made again.
 
 ### For mod and pack makers
-- **Land add-ons**: another mod can add its own land, biomes and rock through `LandAddon`.
+- **Land add-ons**: another mod can add its own land, biomes and rock through `LandAddon`. `/ftf locate biome` finds an add-on's biomes, looking only where the add-on says they can be.
 - **Commands**: `/ftf info` tells the climate, terrain, biome and preset where you stand, and `/ftf glacier` finds the nearest glacier. `/ftf waterfall` finds the nearest waterfall, `/ftf waterfall tall` one over a great cliff, `/ftf waterfall split` a divided one, and `/ftf waterfall horseshoe` a horseshoe. A land add-on with a name gets a command too. Ask again and each goes on to the next one.
 
 No other mod is needed. A few details, such as icebergs and some themed biomes, only appear with Still Life, its FreeTerraForged bridge or Wythers.

@@ -70,6 +70,7 @@ public class Cell {
     public float riverWaterLevel = 0.0F;
     public int continentX;
     public int continentZ;
+    public float upliftVerticalScale;
     public float globalContinentScale;
     public boolean erosionMask;
     public Terrain terrain;
@@ -154,6 +155,7 @@ public class Cell {
         this.addon = other.addon;
         this.addonWater = other.addonWater;
         this.ice = other.ice;
+        this.upliftVerticalScale = other.upliftVerticalScale;
     }
 
     public Cell reset() {

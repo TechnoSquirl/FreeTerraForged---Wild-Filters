@@ -17,7 +17,7 @@ import net.minecraft.world.level.biome.Biome;
  * are asked for all over the world. Water, shores and caves keep theirs.
  */
 public final class ThemeBiome {
-   private static final int WISTERIA = 0, CHERRY = 1, SUGI = 2, CARNATION = 3, CLIFFS = 4, SCORCHED = 5, CINDERS = 6, STRATIFIED = 7, PEAKS = 8, DUNES = 9, FLOWERS = 10, GLOOM = 11, ELDER = 12, GOLD = 13, GLOWCAP = 14, HILL = 15, PARTS = 16;
+   private static final int WISTERIA = 0, CHERRY = 1, SUGI = 2, CARNATION = 3, CLIFFS = 4, SCORCHED = 5, CINDERS = 6, STRATIFIED = 7, PEAKS = 8, DUNES = 9, FLOWERS = 10, GLOOM = 11, ELDER = 12, GOLD = 13, GLOWCAP = 14, HILL = 15, PARTS = 16, EDGES = 24;
    /** (In this order by the numbers above; where one is not installed the land keeps its own biome.) */
    public static final String[] IDS = {
       // (only biomes the world has already: any other could put the features of all biomes out of order)
@@ -25,7 +25,9 @@ public final class ThemeBiome {
       // (the moods' own, from the Still Life add-on)
       "still_life_wythers:gloomwood", "still_life_wythers:violet_elderwood", "still_life_wythers:goldleaf_vale", "still_life_wythers:glowcap_marsh", "still_life_wythers:gloomwood_hill",
       // (from PARTS on: the open land and the grove in each of the four, in their order)
-      "still_life_wythers:gloomwood_hollow", "still_life_wythers:blackthorn_thicket", "still_life_wythers:violet_glade", "still_life_wythers:moonlit_grove", "still_life_wythers:goldleaf_meadow", "still_life_wythers:crimson_grove", "still_life_wythers:glowcap_fen", "still_life_wythers:glowcap_hollow"
+      "still_life_wythers:gloomwood_hollow", "still_life_wythers:blackthorn_thicket", "still_life_wythers:violet_glade", "still_life_wythers:moonlit_grove", "still_life_wythers:goldleaf_meadow", "still_life_wythers:crimson_grove", "still_life_wythers:glowcap_fen", "still_life_wythers:glowcap_hollow",
+      // (from EDGES on: the fringe round each of the four, where the country around turns into it)
+      "still_life_wythers:gloomwood_edge", "still_life_wythers:elderwood_edge", "still_life_wythers:goldleaf_edge", "still_life_wythers:glowcap_edge"
    };
 
    private static final Map<Holder<Biome>, Boolean> BELOW = new ConcurrentHashMap<>();
@@ -78,12 +80,13 @@ public final class ThemeBiome {
          last.key = key;
          last.kind = kind;
       }
-      if (last.kind < 0 || water && last.kind != GLOWCAP && last.kind < PARTS + 6) {
+      boolean marsh = last.kind == GLOWCAP || last.kind == PARTS + 6 || last.kind == PARTS + 7;
+      if (last.kind < 0 || water && !marsh || last.kind >= table.length) {
          return biome;
       }
       Holder<Biome> own = table[last.kind];
-      // (an add-on that knows only the four woods)
-      return own != null ? own : last.kind >= PARTS && table[GLOOM + (last.kind - PARTS) / 2] != null ? table[GLOOM + (last.kind - PARTS) / 2] : biome;
+      // (an add-on that knows only the four woods: their parts are the wood, their fringes the country as it is)
+      return own != null ? own : last.kind >= PARTS && last.kind < EDGES && table[GLOOM + (last.kind - PARTS) / 2] != null ? table[GLOOM + (last.kind - PARTS) / 2] : biome;
    }
 
    /** Which of the biomes lies at a place, or -1. */
@@ -92,10 +95,13 @@ public final class ThemeBiome {
          return Integer.MIN_VALUE;
       }
       Cell cell = themes.look(x, z);
-      if (!Themes.inside(cell, x, z)) {
-         return -1;
-      }
+      float edge = Themes.edge(cell, x, z);
       Themes.Zone zone = themes.zone(cell);
+      boolean mood = zone.kind() >= Themes.GLOOM && zone.kind() <= Themes.GLOWCAP;
+      if (edge <= 0.0F) {
+         // the country round a mood turns into it: a fringe of its own first
+         return mood && cell.zoneInner > 0.0F && edge > -Themes.FRINGE ? EDGES + zone.kind() - Themes.GLOOM : -1;
+      }
       float n = Themes.noise(x / 190.0F, z / 190.0F, zone.salt() + 200) + 0.3F * Themes.noise(x / 60.0F, z / 60.0F, zone.salt() + 201);
       switch (zone.kind()) {
          case Themes.BLOSSOM: {
@@ -110,20 +116,25 @@ public final class ThemeBiome {
             return themes.dunes(zone, x, z) > 0.5F ? n > 0.1F ? FLOWERS : DUNES : themes.land(zone, x, z) > 75.0F ? PEAKS : STRATIFIED;
          case Themes.GLOOM:
             // (the hill under the dead tree is bare)
-            return themes.far(zone, x, z) < Themes.KNOLL * (0.66F + 0.16F * n) ? HILL : part(zone, x, z, GLOOM);
+            return themes.far(zone, x, z) < Themes.KNOLL * (0.66F + 0.16F * n) ? HILL : part(zone, x, z, GLOOM, edge);
          case Themes.ELDER:
-            return part(zone, x, z, ELDER);
+            return part(zone, x, z, ELDER, edge);
          case Themes.GOLD:
-            return part(zone, x, z, GOLD);
+            return part(zone, x, z, GOLD, edge);
          case Themes.GLOWCAP:
-            return part(zone, x, z, GLOWCAP);
+            return part(zone, x, z, GLOWCAP, edge);
          default:
             return -1;
       }
    }
 
    private static int part(Themes.Zone zone, int x, int z, int wood) {
-      int part = Themes.part(zone, x, z);
+      return part(zone, x, z, wood, 1.0F);
+   }
+
+   private static int part(Themes.Zone zone, int x, int z, int wood, float edge) {
+      // (just inside the fringe its open land, then the rest)
+      int part = edge < Themes.OPENING ? Themes.OPEN : Themes.part(zone, x, z);
       return part == Themes.WOOD ? wood : PARTS + 2 * (wood - GLOOM) + part - 1;
    }
 }

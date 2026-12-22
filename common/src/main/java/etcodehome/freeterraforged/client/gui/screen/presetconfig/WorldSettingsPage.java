@@ -1,26 +1,23 @@
 package etcodehome.freeterraforged.client.gui.screen.presetconfig;
 
+import com.google.common.collect.ImmutableList;
+import etcodehome.freeterraforged.world.worldgen.noise.function.DistanceFunction;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.ContinentType;
+
 import java.util.Optional;
 
-import com.google.common.collect.ImmutableList;
-
 import etcodehome.freeterraforged.client.gui.widget.Slider;
-import etcodehome.freeterraforged.world.worldgen.noise.function.DistanceFunction;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import etcodehome.freeterraforged.client.data.FTFTranslationKeys;
 import etcodehome.freeterraforged.client.gui.screen.page.LinkedPageScreen.Page;
-import etcodehome.freeterraforged.client.gui.screen.presetconfig.PresetListPage.PresetEntry;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.ClimateSettings;
-import etcodehome.freeterraforged.data.worldgen.preset.settings.ContinentType;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.SpawnType;
 import etcodehome.freeterraforged.data.worldgen.preset.settings.WorldSettings;
 
 public class WorldSettingsPage extends PresetEditorPage {
-	private CycleButton<ContinentType> continentType;
-	private CycleButton<DistanceFunction> continentShape;
 	private Slider continentScale;
 	private Slider continentJitter;
 	private Slider continentSkipping;
@@ -33,6 +30,9 @@ public class WorldSettingsPage extends PresetEditorPage {
 	private Slider tectonicRounding;
 	private Slider macroWarpStrength;
 	private Slider coastalComplexity;
+	private Slider upliftVerticalScale;
+	private CycleButton<ContinentType> continentType;
+	private CycleButton<DistanceFunction> continentShape;
 
 	private Slider islandInland;
 	private Slider islandCoast;
@@ -68,25 +68,6 @@ public class WorldSettingsPage extends PresetEditorPage {
 		WorldSettings.ControlPoints controlPoints = world.controlPoints;
 		WorldSettings.Properties properties = world.properties;
 		
-		this.continentType = PresetWidgets.createCycle(
-			ImmutableList.of(
-				ContinentType.MULTI,
-				ContinentType.SINGLE,
-				ContinentType.MULTI_IMPROVED,
-				ContinentType.UPLIFT
-			),
-			continent.continentType, FTFTranslationKeys.GUI_BUTTON_CONTINENT_TYPE,
-			(button, value) -> {
-				continent.continentType = value;
-				this.applyContinentType(value);
-				this.regenerate();
-			}, 
-			ContinentType::name
-		);
-		this.continentShape = PresetWidgets.createCycle(DistanceFunction.values(), continent.continentShape, FTFTranslationKeys.GUI_BUTTON_CONTINENT_SHAPE, (button, value) -> {
-			continent.continentShape = value;
-			this.regenerate();
-		});
 		this.continentScale = PresetWidgets.createIntSlider(continent.continentScale, 100, 10000, FTFTranslationKeys.GUI_SLIDER_CONTINENT_SCALE, (slider, value) -> {
 			continent.continentScale = (int) slider.scaleValue(value);
 			this.regenerate();
@@ -152,7 +133,30 @@ public class WorldSettingsPage extends PresetEditorPage {
 				val -> continent.coastalComplexity = val,
 				this::regenerate
 		);
-		
+		this.upliftVerticalScale = PresetWidgets.createFloatSlider(
+				continent.upliftVerticalScale,
+				WorldSettings.Continent.upliftVerticalScaleSetting,
+				val -> continent.upliftVerticalScale = val,
+				this::regenerate
+		);
+		// Multi Improved (the Additional Filters' worlds) or Uplift (the owner's continents since 1.0.0046)
+		this.continentType = PresetWidgets.createCycle(
+			ImmutableList.of(
+				ContinentType.MULTI_IMPROVED,
+				ContinentType.UPLIFT
+			),
+			continent.continentType, FTFTranslationKeys.GUI_BUTTON_CONTINENT_TYPE,
+			(button, value) -> {
+				continent.continentType = value;
+				this.applyContinentType(value);
+				this.regenerate();
+			},
+			ContinentType::name
+		);
+		this.continentShape = PresetWidgets.createCycle(DistanceFunction.values(), continent.continentShape, FTFTranslationKeys.GUI_BUTTON_CONTINENT_SHAPE, (button, value) -> {
+			continent.continentShape = value;
+			this.regenerate();
+		});
 		this.applyContinentType(this.continentType.getValue());
 
 		this.islandInland = PresetWidgets.createFloatSlider(controlPoints.islandInland, 0.0F, 1.0F, FTFTranslationKeys.GUI_SLIDER_ISLAND_INLAND, (slider, value) -> {
@@ -248,6 +252,7 @@ public class WorldSettingsPage extends PresetEditorPage {
 		this.left.addWidget(this.tectonicRounding);
 		this.left.addWidget(this.macroWarpStrength);
 		this.left.addWidget(this.coastalComplexity);
+		this.left.addWidget(this.upliftVerticalScale);
 
 		this.left.addWidget(PresetWidgets.createLabel(FTFTranslationKeys.GUI_LABEL_CONTROL_POINTS));
 		this.left.addWidget(this.islandInland);
@@ -274,37 +279,7 @@ public class WorldSettingsPage extends PresetEditorPage {
 	public Optional<Page> next() {
 		return Optional.of(new SurfaceSettingsPage(this.screen));
 	}
-	
-	private void applyContinentType(ContinentType type) {
-		this.continentShape.active = type == ContinentType.MULTI || type == ContinentType.SINGLE;
-		
-		boolean isMultiImproved = type == ContinentType.MULTI_IMPROVED || type == ContinentType.UPLIFT;
-		this.continentSkipping.active = isMultiImproved;
-		this.continentSizeVariance.active = isMultiImproved;
-		this.continentNoiseOctaves.active = isMultiImproved;
-		this.continentNoiseGain.active = isMultiImproved;
-		this.continentNoiseLacunarity.active = isMultiImproved;
 
-		// ensures that terrains never drop below continental uplift resulting in floating rivers
-		boolean isUpliftContinent = type == ContinentType.UPLIFT;
-		this.bridgeChance.active = isUpliftContinent;
-		this.tectonicPlateUplift.active = isUpliftContinent;
-		this.tectonicRounding.active = isUpliftContinent;
-		this.macroWarpStrength.active = isUpliftContinent;
-		this.coastalComplexity.active = isUpliftContinent;
-		if(isUpliftContinent){
-			this.preset.getPreset().terrain().general.globalVerticalScale = Math.max(this.preset.getPreset().terrain().general.globalVerticalScale, 1.0F);
-			this.preset.getPreset().terrain().steppe.baseScale = Math.max(this.preset.getPreset().terrain().steppe.baseScale, 2.0F);
-			this.preset.getPreset().terrain().plains.baseScale = Math.max(this.preset.getPreset().terrain().plains.baseScale, 2.0F);
-			this.preset.getPreset().terrain().hills.baseScale = Math.max(this.preset.getPreset().terrain().hills.baseScale, 1.0F);
-			this.preset.getPreset().terrain().dales.baseScale = Math.max(this.preset.getPreset().terrain().dales.baseScale, 1.0F);
-			this.preset.getPreset().terrain().badlands.baseScale = Math.max(this.preset.getPreset().terrain().badlands.baseScale, 1.0F);
-			this.preset.getPreset().terrain().mountains.baseScale = Math.max(this.preset.getPreset().terrain().mountains.baseScale, 1.0F);
-			this.preset.getPreset().terrain().plateau.baseScale = Math.max(this.preset.getPreset().terrain().plateau.baseScale, 1.0F);
-			this.preset.getPreset().terrain().volcano.baseScale = Math.max(this.preset.getPreset().terrain().volcano.baseScale, 1.0F);
-		}
-	}
-	
 	private void updateOceanDepthRange(WorldSettings.Properties properties) {
 		this.oceanDepth.setRange(10, properties.seaLevel + properties.worldDepth - 10);
 		properties.oceanDepth = (int) this.oceanDepth.scaleValue((float) this.oceanDepth.getValue());
@@ -322,5 +297,29 @@ public class WorldSettingsPage extends PresetEditorPage {
 		int lerpedValue = (int) slider.lerpValue(value);
 		int lerpedMultiple = (int) slider.lerpValue((float) slider.getSliderValue(multiple));
 		return lerpedValue / lerpedMultiple * lerpedMultiple;
+	}
+
+	private void applyContinentType(ContinentType type) {
+		// (the shape was read by the plain continents only, which are gone)
+		this.continentShape.active = false;
+		boolean isUpliftContinent = type == ContinentType.UPLIFT;
+		this.upliftVerticalScale.active = isUpliftContinent;
+		this.bridgeChance.active = isUpliftContinent;
+		this.tectonicPlateUplift.active = isUpliftContinent;
+		this.tectonicRounding.active = isUpliftContinent;
+		this.macroWarpStrength.active = isUpliftContinent;
+		this.coastalComplexity.active = isUpliftContinent;
+		if (isUpliftContinent) {
+			// ensures that terrains never drop below continental uplift resulting in floating rivers
+			this.preset.getPreset().terrain().general.globalVerticalScale = Math.max(this.preset.getPreset().terrain().general.globalVerticalScale, 1.0F);
+			this.preset.getPreset().terrain().steppe.baseScale = Math.max(this.preset.getPreset().terrain().steppe.baseScale, 2.0F);
+			this.preset.getPreset().terrain().plains.baseScale = Math.max(this.preset.getPreset().terrain().plains.baseScale, 2.0F);
+			this.preset.getPreset().terrain().hills.baseScale = Math.max(this.preset.getPreset().terrain().hills.baseScale, 1.0F);
+			this.preset.getPreset().terrain().dales.baseScale = Math.max(this.preset.getPreset().terrain().dales.baseScale, 1.0F);
+			this.preset.getPreset().terrain().badlands.baseScale = Math.max(this.preset.getPreset().terrain().badlands.baseScale, 1.0F);
+			this.preset.getPreset().terrain().mountains.baseScale = Math.max(this.preset.getPreset().terrain().mountains.baseScale, 1.0F);
+			this.preset.getPreset().terrain().plateau.baseScale = Math.max(this.preset.getPreset().terrain().plateau.baseScale, 1.0F);
+			this.preset.getPreset().terrain().volcano.baseScale = Math.max(this.preset.getPreset().terrain().volcano.baseScale, 1.0F);
+		}
 	}
 }

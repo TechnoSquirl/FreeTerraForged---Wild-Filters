@@ -52,7 +52,7 @@
   "freeterraforged.gui.button.continentShape": "Continent Shape",
   "freeterraforged.gui.button.continentShape.tooltip": "Controls how continent shapes are calculated. You may also need to adjust the transition points to ensure beaches etc still form.",
   "freeterraforged.gui.button.continentType": "Continent Type",
-  "freeterraforged.gui.button.continentType.tooltip": "Controls the continent generator type",
+  "freeterraforged.gui.button.continentType.tooltip": "Controls the continent generator type: MULTI_IMPROVED (the Additional Filters' worlds) or UPLIFT (FreeTerraForged's own continents)",
   "freeterraforged.gui.button.copy": "Copy",
   "freeterraforged.gui.button.copy.tooltip.fail": "Failed to copy preset",
   "freeterraforged.gui.button.create": "Create",
@@ -73,6 +73,9 @@
   "freeterraforged.gui.button.set_as_default": "Set as Default",
   "freeterraforged.gui.button.set_as_default.success": "Default Preset Saved",
   "freeterraforged.gui.preset.default_indicator.tooltip": "This is the preset used by default for new FTF worlds.",
+  "freeterraforged.commands.debug.player_only": "This command can only be used by a player",
+  "freeterraforged.commands.debug.flow.enabled": "Flow field debug rendering enabled.",
+  "freeterraforged.commands.debug.flow.disabled": "Flow field debug rendering disabled.",
   "freeterraforged.commands.preview.not_ftf": "No loaded FreeTerraForged dimension has an active preset",
   "freeterraforged.commands.preview.player_only": "This command can only be used by a player",
   "freeterraforged.gui.preset_preview.centered": "Preview moved to x%s z%s.",
@@ -546,7 +549,7 @@
   "freeterraforged.gui.slider.erosionDistributionBias": "Distribution Bias",
   "freeterraforged.gui.slider.erosionDistributionBias.tooltip": "Shifts the erosion distribution of the world while ensuring all biomes still spawn.",
   "freeterraforged.gui.button.climateNoiseType": "Noise Type",
-  "freeterraforged.gui.button.climateNoiseType.tooltip": "Controls the underlying noise pattern used for climate sampling",
+  "freeterraforged.gui.button.climateNoiseType.tooltip": "Controls the underlying noise pattern used for climate sampling. Warning: non-default noise types do not spread values evenly from low to high, which can skew biome variety or make some biomes much rarer or more common.",
   "freeterraforged.gui.terrainFilters.title": "Additional Filters",
   "gui.slider.freeterraforged.stack.strength": "Strength",
   "gui.slider.freeterraforged.stack.strength.tooltip": "How strongly this filter is applied. 0 = off, 1 = the full effect, up to 3 = the same change carried three times as far. Erosion at the Detail scale stops at 1.",
@@ -1775,5 +1778,9 @@
   "gui.slider.freeterraforged.stack.noise_white.size": "Feature Size",
   "gui.slider.freeterraforged.stack.noise_white.shape": "Amplitude",
   "gui.slider.freeterraforged.stack.noise_white.size.tooltip": "Feature Size. Sizes are counted in cells, so the Medium and Broad scales make it 4 or 16 times larger in the world.",
-  "gui.slider.freeterraforged.stack.noise_white.shape.tooltip": "Amplitude."
+  "gui.slider.freeterraforged.stack.noise_white.shape.tooltip": "Amplitude.",
+  "freeterraforged.gui.preset.singleContinent.name": "Single Continent",
+  "freeterraforged.gui.preset.tallMountains.name": "Tall Mountains",
+  "freeterraforged.gui.slider.upliftVerticalScale": "Uplift Vertical Scale",
+  "freeterraforged.gui.slider.upliftVerticalScale.tooltip": "Controls how high continental uplift raises landmasses. At 0 there is no uplift; at 1.0 continent centers rise by the full height between sea level and maximum world height."
 }

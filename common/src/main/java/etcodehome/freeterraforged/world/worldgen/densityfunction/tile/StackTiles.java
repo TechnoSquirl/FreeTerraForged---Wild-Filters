@@ -59,7 +59,7 @@ public final class StackTiles {
    /** How many tiles are kept (about 1.5 MB each). */
    // about 1.5 MB a tile: 256 tiles (16 by 16, 4,096 blocks square) keep both the land being generated and what other
    // mods' planners read far ahead of it, so no tile is built twice
-   private static final int KEPT = Math.max(9, 256);
+   private static final int KEPT = Math.max(9, Integer.getInteger("ftf.tilesKept", 256));
    private static final ThreadLocal<Cell> SAMPLE = ThreadLocal.withInitial(Cell::new);
 
    /** What the tile's filters leave in each column inside the border. */
@@ -92,6 +92,141 @@ public final class StackTiles {
    private final Filter[] before;
    private final ConcurrentHashMap<Long, CompletableFuture<Data>> tiles = new ConcurrentHashMap<>();
    private final ConcurrentLinkedQueue<Long> order = new ConcurrentLinkedQueue<>();
+   /** Tiles read since they last came up to be dropped: they go to the back instead (dropping the oldest built dropped tiles still being read, and they were built again). */
+   private final ConcurrentHashMap<Long, Boolean> used = new ConcurrentHashMap<>();
+   /** Tiles dropped (to count those built again). */
+   private final java.util.Set<Long> dropped = ConcurrentHashMap.newKeySet();
+
+   /**
+    * Tiles dropped from those kept, packed (exactly: deflated, layers of only zeros left out): from a seventh to a half of a tile, packed in some 20 ms and
+    * unpacked in a few, where building one again takes a second. Streams Reflowing's thirty planner threads read far more land than the tiles kept, and built
+    * nearly every tile again and again (log: 311 of 313 tiles a minute). Up to a twelfth of the game's memory (1.2 GB of 15: some 1,700 tiles); the oldest go first.
+    */
+   private record Packed(byte[][] layers, float[] fall, boolean[] rock, float[] ice, Cell[] wet, long bytes) {
+   }
+
+   private final ConcurrentHashMap<Long, Packed> cold = new ConcurrentHashMap<>();
+   private final ConcurrentLinkedQueue<Long> coldOrder = new ConcurrentLinkedQueue<>();
+   private final AtomicLong coldBytes = new AtomicLong();
+   private static final long COLD_BUDGET = Runtime.getRuntime().maxMemory() / 12;
+   private static final LongAdder UNPACKED = new LongAdder();
+
+   private static float[][] layers(Data d) {
+      return new float[][] {d.height, d.heightErosion, d.sediment, d.weirdness, d.addon, d.addonWater};
+   }
+
+   private static Packed pack(Data d) {
+      float[][] all = layers(d);
+      byte[][] out = new byte[all.length][];
+      long bytes = 256L;
+      java.util.zip.Deflater deflater = new java.util.zip.Deflater(1);
+      try {
+         for (int k = 0; k < all.length; k++) {
+            float[] v = all[k];
+            boolean zero = true;
+            for (int i = 0; i < v.length && zero; i++) {
+               zero = Float.floatToRawIntBits(v[i]) == 0;
+            }
+            if (zero) {
+               continue;
+            }
+            // each float's four bytes in four planes: the slowly changing high bytes lie together and pack much better
+            int n = v.length;
+            byte[] planes = new byte[n * 4];
+            for (int i = 0; i < n; i++) {
+               int bits = Float.floatToRawIntBits(v[i]);
+               planes[i] = (byte)(bits >>> 24);
+               planes[n + i] = (byte)(bits >>> 16);
+               planes[2 * n + i] = (byte)(bits >>> 8);
+               planes[3 * n + i] = (byte)bits;
+            }
+            deflater.reset();
+            deflater.setInput(planes);
+            deflater.finish();
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(v.length);
+            byte[] buf = new byte[65536];
+            while (!deflater.finished()) {
+               o.write(buf, 0, deflater.deflate(buf));
+            }
+            out[k] = o.toByteArray();
+            bytes += out[k].length;
+         }
+      } finally {
+         deflater.end();
+      }
+      bytes += (d.fall == null ? 0 : 4L * d.fall.length) + (d.rock == null ? 0 : d.rock.length) + (d.ice == null ? 0 : 4L * d.ice.length);
+      if (d.wet != null) {
+         // a slot for each column, a cell where there is water
+         bytes += 8L * d.wet.length;
+         for (Cell c : d.wet) {
+            bytes += c == null ? 0 : 160L;
+         }
+      }
+      return new Packed(out, d.fall, d.rock, d.ice, d.wet, bytes);
+   }
+
+   private static Data unpack(Packed p) {
+      Data d = new Data();
+      float[][] all = layers(d);
+      java.util.zip.Inflater inflater = new java.util.zip.Inflater();
+      try {
+         for (int k = 0; k < all.length; k++) {
+            if (p.layers[k] == null) {
+               continue;
+            }
+            byte[] back = new byte[all[k].length * 4];
+            inflater.reset();
+            inflater.setInput(p.layers[k]);
+            int n = 0;
+            while (n < back.length) {
+               int got = inflater.inflate(back, n, back.length - n);
+               if (got == 0 && (inflater.finished() || inflater.needsInput())) {
+                  break;
+               }
+               n += got;
+            }
+            if (n != back.length) {
+               return null;
+            }
+            float[] v = all[k];
+            int m = v.length;
+            for (int i = 0; i < m; i++) {
+               v[i] = Float.intBitsToFloat((back[i] & 0xFF) << 24 | (back[m + i] & 0xFF) << 16 | (back[2 * m + i] & 0xFF) << 8 | back[3 * m + i] & 0xFF);
+            }
+         }
+      } catch (java.util.zip.DataFormatException e) {
+         return null;
+      } finally {
+         inflater.end();
+      }
+      d.fall = p.fall;
+      d.rock = p.rock;
+      d.ice = p.ice;
+      d.wet = p.wet;
+      return d;
+   }
+
+   /** Keeps a tile dropped from those kept, packed; the oldest packed ones go past the budget. */
+   private void keepPacked(long key, CompletableFuture<Data> made) {
+      if (made == null || !made.isDone() || made.isCompletedExceptionally() || COLD_BUDGET <= 0L) {
+         return;
+      }
+      Packed p = pack(made.join());
+      if (this.cold.put(key, p) == null) {
+         this.coldOrder.offer(key);
+      }
+      this.coldBytes.addAndGet(p.bytes);
+      while (this.coldBytes.get() > COLD_BUDGET) {
+         Long oldest = this.coldOrder.poll();
+         if (oldest == null) {
+            break;
+         }
+         Packed gone = this.cold.remove(oldest);
+         if (gone != null) {
+            this.coldBytes.addAndGet(-gone.bytes);
+         }
+      }
+   }
 
    /** before: FreeTerraForged's own height filters, run on the tile ahead of the stack. */
    /** Whether anything shapes a world made with this preset that FreeTerraForged's own filters do not do. */
@@ -438,16 +573,36 @@ public final class StackTiles {
       }
    }
 
-   /** Builds the tiles round one a planner has just reached, on spare cores, nearest first, before it asks for them. */
-   private static final ExecutorService AHEAD = Executors.newFixedThreadPool(
-      Math.max(2, Runtime.getRuntime().availableProcessors() * 3 / 8), r -> {
+   /**
+    * Builds the tiles round one a planner has just reached, on spare cores, before it asks for them: the newest wishes first, and only a few of them
+    * waiting (the oldest are given up). With no bound, thirty planner threads moving over the land queued tiles faster than twelve threads could build
+    * them, and built them long after anyone wanted them: chunks waited five minutes for one region's plan.
+    */
+   private static final LongAdder AHEAD_DROPPED = new LongAdder(), BUILT = new LongAdder(), BUILT_AGAIN = new LongAdder();
+   private static final int AHEAD_WAITING = 24;
+   private static final java.util.concurrent.LinkedBlockingDeque<Runnable> AHEAD_QUEUE = new java.util.concurrent.LinkedBlockingDeque<>(AHEAD_WAITING) {
+      @Override
+      public boolean offer(Runnable r) {
+         return this.offerFirst(r);
+      }
+   };
+   private static final ExecutorService AHEAD = new java.util.concurrent.ThreadPoolExecutor(
+      Math.max(2, Runtime.getRuntime().availableProcessors() / 4), Math.max(2, Runtime.getRuntime().availableProcessors() / 4), 30L, java.util.concurrent.TimeUnit.SECONDS,
+      AHEAD_QUEUE, r -> {
          Thread t = new Thread(r, "ftf-tiles-ahead");
          t.setDaemon(true);
          t.setPriority(Thread.NORM_PRIORITY - 1);
          return t;
+      }, (r, pool) -> {
+         // full: the oldest wish goes
+         AHEAD_QUEUE.pollLast();
+         AHEAD_DROPPED.increment();
+         AHEAD_QUEUE.offerFirst(r);
       });
-   /** How many tiles round it: a plan covers some 1,500 blocks. */
-   private static final int AHEAD_REACH = 3;
+   /** The tiles waiting to be built ahead (not asked twice). */
+   private final java.util.Set<Long> pending = ConcurrentHashMap.newKeySet();
+   /** How many tiles round it: one ring (timed with six planner threads over 1,536 blocks each: none 99 s, one ring 77 s, three rings 96 s, building 54 tiles too many) (-Dftf.tilesAhead, 0: none). */
+   private static final int AHEAD_REACH = Integer.getInteger("ftf.tilesAhead", 1);
 
    private void ahead(int tx, int tz) {
       for (int ring = 1; ring <= AHEAD_REACH; ring++) {
@@ -457,13 +612,19 @@ public final class StackTiles {
                   continue;
                }
                int ax = tx + dx, az = tz + dz;
+               long k = key(ax, az);
+               if (!this.pending.add(k)) {
+                  continue;
+               }
                AHEAD.execute(() -> {
-                  if (!this.tiles.containsKey(key(ax, az))) {
-                     try {
+                  try {
+                     if (!this.tiles.containsKey(k)) {
                         this.tile(ax, az);
-                     } catch (RuntimeException e) {
-                        // whoever needs that tile builds it, and reports why it cannot be
                      }
+                  } catch (RuntimeException e) {
+                     // whoever needs that tile builds it, and reports why it cannot be
+                  } finally {
+                     this.pending.remove(k);
                   }
                });
             }
@@ -512,7 +673,8 @@ public final class StackTiles {
       long now = System.nanoTime(), next = PLANNER_LOG.get();
       if (now >= next && PLANNER_LOG.compareAndSet(next, now + 60_000_000_000L)) {
          FTFCommon.LOGGER.info(String.format(Locale.ROOT,
-            "Finished land given to other mods' planners (Streams Reflowing) in the last minute: %,d heights", PLANNER_READS.sumThenReset()));
+            "Finished land given to other mods' planners (Streams Reflowing) in the last minute: %,d heights; tiles built %,d (%,d of them again after being dropped), unpacked %,d (%,d MB packed), wishes to build ahead given up %,d",
+            PLANNER_READS.sumThenReset(), BUILT.sumThenReset(), BUILT_AGAIN.sumThenReset(), UNPACKED.sumThenReset(), this.coldBytes.get() >> 20, AHEAD_DROPPED.sumThenReset()));
       }
    }
 
@@ -1056,14 +1218,39 @@ public final class StackTiles {
    /** Whether tiles were built before the climate was known: they go as soon as it is. */
    private volatile boolean early;
 
+   /** The oldest kept tile goes (packed), unless it has been read since it last came up (then it goes to the back): twice round at most. */
+   private void evict() {
+      for (int looked = 0; this.tiles.size() > KEPT && looked < 2 * KEPT; looked++) {
+         Long oldest = this.order.poll();
+         if (oldest == null) {
+            break;
+         }
+         if (this.used.remove(oldest) != null) {
+            this.order.offer(oldest);
+            continue;
+         }
+         this.keepPacked(oldest, this.tiles.remove(oldest));
+         if (this.dropped.size() < 100_000) {
+            this.dropped.add(oldest);
+         }
+      }
+   }
+
    public Data tile(int tx, int tz) {
       if (this.early && !this.climateUnknown()) {
          this.early = false;
          this.tiles.clear();
+         this.used.clear();
+         this.cold.clear();
+         this.coldOrder.clear();
+         this.coldBytes.set(0L);
          this.order.clear();
       }
       long key = key(tx, tz);
       CompletableFuture<Data> made = this.tiles.get(key);
+      if (made != null) {
+         this.used.put(key, Boolean.TRUE);
+      }
       if (made == null) {
          CompletableFuture<Data> mine = new CompletableFuture<>();
          made = this.tiles.putIfAbsent(key, mine);
@@ -1073,7 +1260,21 @@ public final class StackTiles {
                boolean unknown = this.climateUnknown();
                BUILDING.set(true);
                try {
-                  Data data = this.build(tx, tz);
+                  // a tile dropped before comes back unpacked, as it was
+                  Packed packed = unknown ? null : this.cold.remove(key);
+                  Data data = null;
+                  if (packed != null) {
+                     this.coldBytes.addAndGet(-packed.bytes);
+                     data = unpack(packed);
+                  }
+                  if (data != null) {
+                     UNPACKED.increment();
+                     mine.complete(data);
+                     this.order.offer(key);
+                     this.evict();
+                     return data;
+                  }
+                  data = this.build(tx, tz);
                   if (unknown && !this.climateUnknown()) {
                      // it became known meanwhile
                      data = this.build(tx, tz);
@@ -1092,15 +1293,12 @@ public final class StackTiles {
                throw t;
             }
 
-            this.order.offer(key);
-            while (this.tiles.size() > KEPT) {
-               Long oldest = this.order.poll();
-               if (oldest == null) {
-                  break;
-               }
-
-               this.tiles.remove(oldest);
+            BUILT.increment();
+            if (this.dropped.remove(key)) {
+               BUILT_AGAIN.increment();
             }
+            this.order.offer(key);
+            this.evict();
 
             return mine.join();
          }
@@ -2516,6 +2714,10 @@ public final class StackTiles {
    public void forget() {
       TerrainStack.forgetLand();
       this.tiles.clear();
+      this.used.clear();
+      this.cold.clear();
+      this.coldOrder.clear();
+      this.coldBytes.set(0L);
       this.order.clear();
       this.sinks.clear();
       this.climates.clear();

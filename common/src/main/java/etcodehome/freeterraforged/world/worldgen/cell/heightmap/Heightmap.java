@@ -21,6 +21,7 @@ import etcodehome.freeterraforged.world.worldgen.cell.climate.Climate;
 import etcodehome.freeterraforged.world.worldgen.cell.continent.Continent;
 import etcodehome.freeterraforged.world.worldgen.cell.continent.ContinentLerper2;
 import etcodehome.freeterraforged.world.worldgen.cell.continent.ContinentLerper3;
+import etcodehome.freeterraforged.data.worldgen.preset.settings.ContinentType;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.ContinentalHydrology;
 import etcodehome.freeterraforged.world.worldgen.cell.rivermap.Rivermap;
 import etcodehome.freeterraforged.world.worldgen.cell.terrain.Blender;
@@ -285,6 +286,7 @@ public record Heightmap(
         if (applyClimate) {
             this.applyRiparianErosion(cell);
         }
+        CellSampler.classifySubmergedInland(cell, this.levels, this.controlPoints);
         cell.terrainErosion = cell.erosion;
         if (this.extras.landFixes && !plots && cell.height <= this.levels.water && cell.terrain != null
                 && !cell.terrain.isRiver() && !cell.terrain.isLake() && !cell.terrain.isWetland() && !this.openSea(x, z)) {
@@ -293,13 +295,17 @@ public record Heightmap(
             cell.riverWaterLevel = Math.max(cell.riverWaterLevel, this.levels.water);
         }
         float waterLevel = cell.riverWaterLevel > 0.0F ? cell.riverWaterLevel : this.levels.water;
+        boolean isHydrology = cell.terrain.isRiver() || cell.terrain.isLake() || cell.terrain.isWetland();
         boolean isWater = cell.erosionMask || cell.height <= this.levels.ground
-                || (cell.terrain.isRiver() && cell.height <= waterLevel)
-                || (cell.terrain.isLake() && cell.height <= waterLevel)
-                || (cell.terrain.isWetland() && cell.height <= waterLevel);
+                || (isHydrology && cell.height <= waterLevel);
         if (isWater) {
             cell.sediment = -0.5F;
             cell.weirdness = 0.0F;
+            // In vanilla OverworldBiomeBuilder, Mid/Far-Inland valleys (W in [-0.05, 0.05]) only map to
+            // river/frozen_river when erosion >= -0.375 (E2..E6); E0/E1 valleys resolve to inland biomes.
+            if (isHydrology && cell.erosion < -0.37F) {
+                cell.erosion = -0.37F;
+            }
         } else {
             cell.weirdness = ReferenceWeirdness.fromSediment(cell.sediment, cell.macroBiomeId);
         }
@@ -377,7 +383,10 @@ public record Heightmap(
             : new ZoneMap(Seed.toInt(ctx.seed.root() + 789125L), general.zones);
 
         Seed mountainSeed = ctx.seed.offset(general.terrainSeedOffset);
-        Noise mountainShape = Noises.worleyEdge(mountainSeed.next(), general.legacyMountainScaling ? 1000 : Math.round(1000 * terrainSettings.mountains.horizontalScale * 2.25F), EdgeFunction.DISTANCE_2_ADD, DistanceFunction.EUCLIDEAN);
+        int mountainShapeScale = general.legacyMountainScaling
+            ? 1000
+            : Math.max(1, Math.round(1000 * Math.max(0.1F, terrainSettings.mountains.horizontalScale) * 2.25F));
+        Noise mountainShape = Noises.worleyEdge(mountainSeed.next(), mountainShapeScale, EdgeFunction.DISTANCE_2_ADD, DistanceFunction.EUCLIDEAN);
         mountainShape = Noises.warpPerlin(mountainShape, mountainSeed.next(), 333, 2, 250.0F);
         mountainShape = Noises.curve(mountainShape, Interpolation.CURVE3);
         mountainShape = Noises.clamp(mountainShape, 0.0F, 0.9F);
@@ -450,12 +459,10 @@ public record Heightmap(
 
         CellPopulator terrain = new ContinentLerper2(oceans, (cell, x, z) -> {
             land.apply(cell, x, z);
+            // the owner's uplift height for the Uplift continents; the others keep the banded water table (0 but where glacier lakes set one)
+            cell.upliftVerticalScale = world.continent.continentType == ContinentType.UPLIFT ? world.continent.upliftVerticalScale : 0.0F;
             cell.globalContinentScale = world.continent.continentScale;
-            cell.height += (ContinentalHydrology.getComplexWaterHeight(
-                    cell.waterTable,
-                    cell.globalContinentScale,
-                    cell.continentSizeModifier)
-            );
+            cell.height += ContinentalHydrology.waterTableHeight(cell, levels);
         }, controlPoints.shallowOcean, controlPoints.inland);
         
         // Wrap with archipelago layer if enabled

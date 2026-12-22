@@ -252,12 +252,8 @@ public class ScreeFeature extends Feature<Config> {
         float height = cell.height + rand.compute(x, z, 0) * config.heightModifier();
         float steepness = cell.gradient + rand.compute(x, z, 1) * config.slopeModifier();
 
-        // Continental uplift offset in normalized (0.0 - 1.0) float space
-        float upliftNormalized = ContinentalHydrology.getComplexWaterHeight(
-                cell.waterTable,
-                cell.globalContinentScale,
-                cell.continentSizeModifier
-        );
+        // Continental uplift offset in normalized float space
+        float upliftNormalized = ContinentalHydrology.waterTableHeight(cell, levels);
 
         // Uplift baseline in normalized float space (sea level + uplift)
         float upliftBaselineNormalized = levels.water + upliftNormalized;

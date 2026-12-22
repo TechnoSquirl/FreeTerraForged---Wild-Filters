@@ -142,4 +142,35 @@ public class ContinentalHydrology {
 
         return 0.0F;
     }
+
+    /** A cell's water table height: the owner's smooth one on the Uplift continents (upliftVerticalScale set), the banded one elsewhere. */
+    public static float waterTableHeight(etcodehome.freeterraforged.world.worldgen.cell.Cell cell, etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels levels) {
+        return cell.upliftVerticalScale > 0.0F
+                ? getComplexWaterHeight(cell.waterTable, cell.upliftVerticalScale, cell.continentSizeModifier, levels)
+                : getComplexWaterHeight(cell.waterTable, cell.globalContinentScale, cell.continentSizeModifier);
+    }
+
+    /**
+     * The owner's water table since 1.0.0046, for the Uplift continents: a smooth rise without the bands (smoothstep blended 60 / 40 with a line).
+     * The banded one above stays for everything else that reads it (glacier lakes, old worlds).
+     */
+    public static float getSmoothWaterHeight(float upliftGradient) {
+        double val = Math.max(0.0, Math.min(1.0, upliftGradient));
+        if (val <= 0.0) return 0.0F;
+        if (val >= 1.0) return 1.0F;
+        double smooth = val * val * (3.0 - 2.0 * val);
+        return (float) (0.40 * val + 0.60 * smooth);
+    }
+
+    /**
+     * Continental uplift in normalized height units, the owner's way: 0 at upliftVerticalScale 0 (every continent type but Uplift), and at 1 a
+     * standard-size continent's centre rises by the whole span from sea level to the world's top ({@link Levels#upliftSpan()}).
+     */
+    public static float getComplexWaterHeight(float waterTableBaseGradient, float upliftVerticalScale, float thisContinentScale,
+            etcodehome.freeterraforged.world.worldgen.cell.heightmap.Levels levels) {
+        if (upliftVerticalScale <= 0.0F || levels == null) {
+            return 0.0F;
+        }
+        return getSmoothWaterHeight(waterTableBaseGradient) * thisContinentScale * upliftVerticalScale * levels.upliftSpan();
+    }
 }

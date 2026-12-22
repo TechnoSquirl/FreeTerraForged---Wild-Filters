@@ -99,7 +99,10 @@ public class PlateUpliftBridge {
     public interface BridgeProvider {
         boolean canBridge(int cx, int cy);
         boolean isBridged(int ax, int ay, int bx, int by);
-        float getBridgeChance();
+        /** How often neighbours are bridged at all; a provider that does not say leaves it to isBridged alone (as the owner's interface has it). */
+        default float getBridgeChance() {
+            return 1.0F;
+        }
     }
 
     private static final AtomicInteger INSTANCE_COUNTER = new AtomicInteger();

@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import etcodehome.freeterraforged.data.worldgen.preset.settings.Preset;
+import etcodehome.freeterraforged.world.worldgen.addon.LandAddons;
 import etcodehome.freeterraforged.world.worldgen.biome.BiomeCandidateRoles;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeBanding;
 import etcodehome.freeterraforged.world.worldgen.biome.UndergroundBiomeTags;
@@ -74,7 +75,9 @@ public final class BiomePlacementPlan {
 		}
 
 		for (Holder<Biome> biome : possibleBiomes) {
-			transformed.computeIfAbsent(biome, ignored -> EnumSet.of(Role.UNKNOWN));
+			// the biomes of land add-ons lie on the land, by place: at its surface (as UNKNOWN, locate looked for them in every column from the top
+			// down through every cave, making the land each time: lands of an add-on 2 km off took 10 s)
+			transformed.computeIfAbsent(biome, ignored -> landAddonBiome(biome) ? EnumSet.of(Role.SURFACE) : EnumSet.of(Role.UNKNOWN));
 		}
 		Map<Holder<Biome>, Set<Role>> immutable = new IdentityHashMap<>();
 		transformed.forEach((biome, value) -> immutable.put(biome, Set.copyOf(value)));
@@ -91,6 +94,10 @@ public final class BiomePlacementPlan {
 				)
 			)
 		);
+	}
+
+	private static boolean landAddonBiome(Holder<Biome> biome) {
+		return biome.unwrapKey().map(key -> LandAddons.biomes().contains(key.location().toString())).orElse(false);
 	}
 
 	public WorldgenPlan plan() {

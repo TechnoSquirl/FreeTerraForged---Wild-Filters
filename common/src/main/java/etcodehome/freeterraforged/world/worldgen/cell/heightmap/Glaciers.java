@@ -2747,6 +2747,7 @@ public final class Glaciers {
       } else {
          c.waterTable = RUN;
          c.continentSizeModifier = 1.0F;
+         c.upliftVerticalScale = 0.0F;
          c.globalContinentScale = (level + 0.5F - this.sea) * this.unit / (ContinentalHydrology.getTargetWaterHeight(RUN) * 0.5F) * 4000.0F;
       }
       if (up < 0.0F) {

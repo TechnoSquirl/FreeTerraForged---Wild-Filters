@@ -773,8 +773,13 @@ public final class TerrainStack {
       }
    }
 
-   /** How far apart (blocks) a coarse cell's land and a block's may be before the cell's change stops counting there. */
-   static final float JOINT_SIGMA = 8.0F;
+   /**
+    * How far apart (blocks) a coarse cell's land and a block's may be before the cell's change stops counting there; 0 lays it on plainly.
+    * Weighed so, on a steep slope cut slantwise across the grid every block took the change of a different few cells, and every coarse filter
+    * of a climate added to it: ribs down the slope, a row of knobs along its top and stairs on the grid's lines. Plain, the slopes came out
+    * clean, with fewer blocks standing up above them, and mountains and badlands much as before.
+    */
+   static final float JOINT_SIGMA = 0.0F;
 
    /**
     * A coarse level's change laid on one block, counting each of the 4 by 4 cells around it by the B-spline as

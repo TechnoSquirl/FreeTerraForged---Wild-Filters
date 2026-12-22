@@ -98,6 +98,7 @@ public final class ThemeGround {
             continue;
          }
          Themes.Zone zone = themes.zone(cell);
+         int part = Themes.edge(cell, x, z) < Themes.OPENING ? Themes.OPEN : Themes.part(zone, x, z);
          int top = chunk.getHeight(Types.OCEAN_FLOOR_WG, i & 15, i >> 4);
          boolean wet = wet(cell) || cell.height < ctx.levels.water;
          if (wet && zone.kind() == Themes.GLOWCAP && cell.ice <= 0.0F) {
@@ -135,8 +136,11 @@ public final class ThemeGround {
                }
             }
             case Themes.GLOOM, Themes.ELDER, Themes.GLOWCAP -> {
+               if (zone.kind() == Themes.GLOWCAP && sinkhole(chunk, at, cell, zone, x, z, top, sea)) {
+                  continue;
+               }
                if (!face && top - low < 4) {
-                  chunk.setBlockState(at.set(x, top, z), floor(zone.kind(), themes, zone, x, z), false);
+                  chunk.setBlockState(at.set(x, top, z), floor(zone.kind(), part, themes, zone, x, z), false);
                   for (int y = top - 1; y > top - 4; y--) {
                      chunk.setBlockState(at.set(x, y, z), (zone.kind() == Themes.GLOWCAP && y > top - 2 ? Blocks.MUD : Blocks.DIRT).defaultBlockState(), false);
                   }
@@ -148,8 +152,11 @@ public final class ThemeGround {
                   if (face || steep || y < top - 3) {
                      chunk.setBlockState(at.set(x, y, z), red(x, y, z), false);
                   } else {
-                     chunk.setBlockState(at.set(x, y, z), y == top ? floor(Themes.GOLD, themes, zone, x, z) : DIRT, false);
+                     chunk.setBlockState(at.set(x, y, z), y == top ? floor(Themes.GOLD, part, themes, zone, x, z) : DIRT, false);
                   }
+               }
+               if (!face && !steep && high - low <= 2) {
+                  crops(chunk, at, zone, part, x, z, top);
                }
             }
             case Themes.ASHEN -> ashes(chunk, at, ctx, themes, zone, cell, x, z, sea, top, bottom, face || steep);
@@ -191,9 +198,8 @@ public final class ThemeGround {
    }
 
    /** The top of the ground in the woods and the marsh: patches of one soil running into the next. */
-   private static BlockState floor(int kind, Themes themes, Themes.Zone zone, int x, int z) {
+   private static BlockState floor(int kind, int part, Themes themes, Themes.Zone zone, int x, int z) {
       float n = Themes.noise(x / 27.0F, z / 27.0F, 681) + 0.45F * Themes.noise(x / 8.0F, z / 8.0F, 682), m = Themes.noise(x / 41.0F, z / 41.0F, 683) + 0.4F * Themes.noise(x / 10.0F, z / 10.0F, 684), speck = Themes.hash(x, z, 685);
-      int part = Themes.part(zone, x, z);
       boolean open = part == Themes.OPEN, grove = part == Themes.GROVE;
       switch (kind) {
          case Themes.GLOOM:
@@ -223,6 +229,89 @@ public final class ThemeGround {
                return n > 0.2F ? Blocks.MUD.defaultBlockState() : m > 0.38F ? Blocks.MOSS_BLOCK.defaultBlockState() : GRASS;
             }
             return m > (grove ? -0.04F : 0.2F) ? Blocks.MYCELIUM.defaultBlockState() : n > 0.26F ? Blocks.MUD.defaultBlockState() : n < -0.2F ? Blocks.MOSS_BLOCK.defaultBlockState() : GRASS;
+      }
+   }
+
+   /** How far apart (blocks) the marsh's sinkholes and the vale's fields may lie. */
+   private static final int SINKS = 80, FIELDS = 80, PATCHES = 44;
+
+   /**
+    * The marsh's sinkholes: round pits ten to thirty blocks deep where the ground over a hollow fell in, sheer walls of mossy stone and mud,
+    * a pool at the bottom of most. True where the column is one.
+    */
+   private static boolean sinkhole(ChunkAccess chunk, MutableBlockPos at, Cell cell, Themes.Zone zone, int x, int z, int top, int sea) {
+      if (cell.riverMask < 0.98F || Themes.edge(cell, x, z) < 0.12F) {
+         return false;
+      }
+      int gx = Math.floorDiv(x, SINKS), gz = Math.floorDiv(z, SINKS);
+      for (int j = -1; j <= 1; j++) {
+         for (int i = -1; i <= 1; i++) {
+            int cx = gx + i, cz = gz + j;
+            if (Themes.hash(cx, cz, zone.salt() + 701) > 0.6F) {
+               continue;
+            }
+            float px = (cx + 0.2F + 0.6F * Themes.hash(cx, cz, zone.salt() + 702)) * SINKS, pz = (cz + 0.2F + 0.6F * Themes.hash(cx, cz, zone.salt() + 703)) * SINKS;
+            float radius = 4.0F + 8.0F * Themes.hash(cx, cz, zone.salt() + 704), d = (float)Math.hypot(x - px, z - pz) * (1.0F + 0.16F * Themes.noise(x / 6.0F, z / 6.0F, zone.salt() + 705));
+            if (d > radius + 1.5F) {
+               continue;
+            }
+            int deep = 10 + (int)(20.0F * Themes.hash(cx, cz, zone.salt() + 706)), floor = Math.max(chunk.getMinBuildHeight() + 12, top - deep);
+            boolean pool = Themes.hash(cx, cz, zone.salt() + 707) < 0.7F;
+            if (d > radius) {
+               // the wall: the ground stays, its face mossy stone and mud
+               for (int y = top - 1; y >= floor; y--) {
+                  chunk.setBlockState(at.set(x, y, z), (Themes.hash(x + y, z, 708) < 0.55F ? Blocks.MOSSY_COBBLESTONE : Themes.hash(x, z + y, 709) < 0.5F ? Blocks.MUD : Blocks.STONE).defaultBlockState(), false);
+               }
+               return false;
+            }
+            // (deepest in the middle, a step of a block or two towards the wall)
+            int bottom = floor + (int)(3.0F * d / radius);
+            for (int y = top; y > bottom; y--) {
+               chunk.setBlockState(at.set(x, y, z), pool && y <= bottom + 3 ? Blocks.WATER.defaultBlockState() : AIR, false);
+            }
+            chunk.setBlockState(at.set(x, bottom, z), (pool ? Blocks.CLAY : Blocks.MUD).defaultBlockState(), false);
+            return true;
+         }
+      }
+      return false;
+   }
+
+   /** The vale's farmland: fields of wheat with ditches of water on its open land, pumpkins in patches in its red groves. */
+   private static void crops(ChunkAccess chunk, MutableBlockPos at, Themes.Zone zone, int part, int x, int z, int top) {
+      if (!chunk.getBlockState(at.set(x, top + 1, z)).isAir()) {
+         return;
+      }
+      if (part == Themes.OPEN) {
+         int gx = Math.floorDiv(x, FIELDS), gz = Math.floorDiv(z, FIELDS);
+         if (Themes.hash(gx, gz, zone.salt() + 711) > 0.55F) {
+            return;
+         }
+         float cx = (gx + 0.3F + 0.4F * Themes.hash(gx, gz, zone.salt() + 712)) * FIELDS, cz = (gz + 0.3F + 0.4F * Themes.hash(gx, gz, zone.salt() + 713)) * FIELDS;
+         float a = 3.1416F * Themes.hash(gx, gz, zone.salt() + 714), u = (x - cx) * (float)Math.cos(a) + (z - cz) * (float)Math.sin(a), v = (z - cz) * (float)Math.cos(a) - (x - cx) * (float)Math.sin(a);
+         float hu = 10.0F + 14.0F * Themes.hash(gx, gz, zone.salt() + 715), hv = 7.0F + 10.0F * Themes.hash(gx, gz, zone.salt() + 716);
+         if (Math.abs(u) > hu || Math.abs(v) > hv) {
+            return;
+         }
+         if (Math.floorMod(Math.round(v), 9) == 4 && Math.abs(u) < hu - 1.0F) {
+            chunk.setBlockState(at.set(x, top, z), Blocks.WATER.defaultBlockState(), false);
+            return;
+         }
+         chunk.setBlockState(at.set(x, top, z), Blocks.FARMLAND.defaultBlockState().setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, 7), false);
+         int age = Themes.hash(x, z, 717) < 0.8F ? 7 : 4 + (int)(3.0F * Themes.hash(x, z, 718));
+         chunk.setBlockState(at.set(x, top + 1, z), Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, age), false);
+      } else if (part == Themes.GROVE) {
+         int gx = Math.floorDiv(x, PATCHES), gz = Math.floorDiv(z, PATCHES);
+         if (Themes.hash(gx, gz, zone.salt() + 721) > 0.65F) {
+            return;
+         }
+         float cx = (gx + 0.5F) * PATCHES, cz = (gz + 0.5F) * PATCHES, r = 8.0F + 8.0F * Themes.hash(gx, gz, zone.salt() + 722);
+         if (Math.hypot(x - cx, z - cz) * (1.0F + 0.2F * Themes.noise(x / 5.0F, z / 5.0F, 723)) > r) {
+            return;
+         }
+         chunk.setBlockState(at.set(x, top, z), (Themes.hash(x, z, 724) < 0.6F ? Blocks.COARSE_DIRT : Blocks.PODZOL).defaultBlockState(), false);
+         if (Themes.hash(x, z, 725) < 0.24F) {
+            chunk.setBlockState(at.set(x, top + 1, z), Blocks.PUMPKIN.defaultBlockState(), false);
+         }
       }
    }
 

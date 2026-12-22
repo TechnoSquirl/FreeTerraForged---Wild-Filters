@@ -106,8 +106,8 @@ public final class Themes {
    public static int part(Zone zone, float x, float z) {
       float n = 0.8F * noise(x / 330.0F, z / 330.0F, zone.salt + 210) + 0.5F * noise(x / 135.0F, z / 135.0F, zone.salt + 213) + 0.2F * noise(x / 46.0F, z / 46.0F, zone.salt + 211) + 0.1F * noise(x / 13.0F, z / 13.0F, zone.salt + 212);
       // (the elder wood is mostly glade: its own wood and its groves are smaller)
-      boolean elder = zone.kind == ELDER;
-      return n > (elder ? -0.06F : 0.17F) ? OPEN : n < (elder ? -0.30F : -0.19F) ? GROVE : WOOD;
+      boolean elder = zone.kind == ELDER, marsh = zone.kind == GLOWCAP;
+      return n > (elder ? -0.06F : marsh ? 0.0F : 0.17F) ? OPEN : n < (elder ? -0.30F : marsh ? -0.26F : -0.19F) ? GROVE : WOOD;
    }
 
    /** Whether the climate is known, and with it which zone has which theme. */
@@ -117,8 +117,16 @@ public final class Themes {
 
    /** Whether a place has its zone's own ground and biomes, not the border mountains'. */
    public static boolean inside(Cell cell, float x, float z) {
-      return cell.zoneInner > 0.45F + 0.22F * noise(x / 37.0F, z / 37.0F, 303) + 0.1F * noise(x / 9.0F, z / 9.0F, 304);
+      return edge(cell, x, z) > 0.0F;
    }
+
+   /** How far (in zoneInner) a place lies inside its zone's own ground: below 0 outside it, on the ragged line 0. */
+   public static float edge(Cell cell, float x, float z) {
+      return cell.zoneInner - (0.45F + 0.22F * noise(x / 37.0F, z / 37.0F, 303) + 0.1F * noise(x / 9.0F, z / 9.0F, 304));
+   }
+
+   /** How wide (in zoneInner) the fringe round a mood's ground is, and the open band just inside it. */
+   public static final float FRINGE = 0.28F, OPENING = 0.14F;
 
    public Zone zone(Cell cell) {
       return cell.zoneInner <= 0.0F ? PLAIN : this.zone(cell.terrainRegionCenterX, cell.terrainRegionCenterZ);
